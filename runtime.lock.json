@@ -1,9 +1,42 @@
 {
   "swift": "6.4.4",
-  "wasmSdkChecksum": "01e9c7af493f398d545050d5279901fff0fd9f3d0bd2fb345fd5ea862063a734",
   "swiftuiWeb": {
     "repository": "https://github.com/iamcgn/swiftui-web",
     "commit": "ef1db7b7bb404d1628cbf77d8f54911665d508bc"
+  },
+  "wasmSdk": {
+    "url": "https://download.swift.org/swift-6.4.4-release/wasm-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_wasm.artifactbundle.tar.gz",
+    "sha256": "01e9c7af493f398d545050d5279901fff0fd9f3d0bd2fb345fd5ea862063a734"
+  },
+  "toolchains": {
+    "ubuntu24.04-x64": {
+      "url": "https://download.swift.org/swift-6.4.4-release/ubuntu2404/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu24.04.tar.gz",
+      "sha256": "d43c5cd756284117b617ffc7a2bfa262073c2777eb13c26ef5f2fc68b6e28ef6"
+    },
+    "ubuntu24.04-arm64": {
+      "url": "https://download.swift.org/swift-6.4.4-release/ubuntu2404-aarch64/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu24.04-aarch64.tar.gz",
+      "sha256": "7c3c966b31d94e26f526cf47d930b2915f7c1019e1090a84051b02eae689c211"
+    },
+    "ubuntu22.04-x64": {
+      "url": "https://download.swift.org/swift-6.4.4-release/ubuntu2204/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu22.04.tar.gz",
+      "sha256": "6e6ee0ba923153e37d7475e38e61332089a574db96777c7ef652af6ae1f6bd5c"
+    },
+    "ubuntu22.04-arm64": {
+      "url": "https://download.swift.org/swift-6.4.4-release/ubuntu2204-aarch64/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu22.04-aarch64.tar.gz",
+      "sha256": "ae36b1c3bcd95463b7ff0050a94b40ea87599a2463717c31d48b0e13a43b4770"
+    },
+    "debian12-x64": {
+      "url": "https://download.swift.org/swift-6.4.4-release/debian12/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-debian12.tar.gz",
+      "sha256": "15e73fd753ee52587b779ecde8bb0635ad96e6eb5fb21d5e6216a41f009b64aa"
+    },
+    "debian12-arm64": {
+      "url": "https://download.swift.org/swift-6.4.4-release/debian12-aarch64/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-debian12-aarch64.tar.gz",
+      "sha256": "c11123f707a655aed88a6adac2682ba9be498241272f074bb6366abd721997ab"
+    },
+    "macos": {
+      "url": "https://download.swift.org/swift-6.4.4-release/xcode/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-osx.pkg",
+      "sha256": "8ecb914aee986ea04776d845a1c9409293ff125e212945763bb6890756c005e1"
+    }
   },
   "modules": {
     "SwiftUIWeb": [

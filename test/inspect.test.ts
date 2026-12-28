@@ -33,17 +33,17 @@ test('reads Debug settings on top of the project’s', () => {
 
 test('points at what a browser doesn’t have', () => {
   writeFileSync(join(copy(), 'Todo/Extra.swift'), [
-    '// import Commented', 'let text = "import Quoted"', '@preconcurrency import FamilyControls', 'import struct DeviceActivity.DeviceActivityName',
+    '// import Commented', 'let text = "import Quoted"', '@preconcurrency import RoomPlan', 'import struct CarPlay.CPAlertAction',
     'final class Old: NSObject { @objc func tap() {} }', 'let apiKey = "abcdef0123456789"', '// let apiKey = "abcdef0123456789"',
   ].join('\n'))
   const report = inspect(folder)
   const at = (line: number) => ({ file: 'Todo/Extra.swift', line })
   expect(report.missing).toEqual([
-    { module: 'DeviceActivity', places: [at(4)] }, { module: 'FamilyControls', places: [at(3)] },
+    { module: 'CarPlay', places: [at(4)] }, { module: 'RoomPlan', places: [at(3)] },
   ])
   expect(report.objectiveC).toEqual([at(5)])
   expect(report.secrets).toEqual([{ ...at(6), what: 'possible secret' }])
-  expect(print(report)).toContain('FamilyControls\n    Todo/Extra.swift:3')
+  expect(print(report)).toContain('RoomPlan\n    Todo/Extra.swift:3')
   expect(print(report)).not.toContain('abcdef')
 })
 

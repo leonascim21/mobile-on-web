@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, extname, join, relative, resolve } from 'node:path'
-import { available } from './runtime.ts'
-import { blank } from './swift.ts'
+import { available, simulated } from './runtime.ts'
+import { blank, importedModule } from './swift.ts'
 import { targetsFor } from './xcode/package.ts'
 import { type AppTarget, findXcodeproj, readAppTargets } from './xcode/project.ts'
 
@@ -9,6 +9,8 @@ export interface Place { file: string, line: number }
 export interface Report {
   kind: 'ios'
   root: string
+  /** The folder the Xcode project is in, which its paths start from. */
+  base: string
   target: AppTarget
   packageTargets: { name: string, folder: string }[]
   swiftFiles: string[]
@@ -68,7 +70,7 @@ export function inspect(folder: string, wanted?: string): Report {
   const own = new Set([target.name, ...packageTargets.map(one => one.name)])
   const imports = new Map<string, Place[]>()
   const report: Report = {
-    kind: 'ios', root, target, swiftFiles: files.map(file => relative(root, file)), swiftBytes: 0, imports: [], missing: [],
+    kind: 'ios', root, base, target, swiftFiles: files.map(file => relative(root, file)), swiftBytes: 0, imports: [], missing: [],
     objectiveC: [], secrets: [],
     packageTargets: packageTargets.map(one => ({ name: one.name, folder: relative(root, one.folder) })),
     otherLanguages: target.sources.filter(file => extname(file) !== '.swift'),
@@ -79,7 +81,7 @@ export function inspect(folder: string, wanted?: string): Report {
     const original = source.split('\n')
     blank(source).split('\n').forEach((code, index) => {
       const place = { file, line: index + 1 }
-      const module = /^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|package|internal|fileprivate|private)\s+)?import\s+(?:(?:struct|class|enum|protocol|func|var|let|typealias)\s+)?(\w+)/.exec(code)?.[1]
+      const module = importedModule(code)
       if (module && !own.has(module)) imports.set(module, [...imports.get(module) ?? [], place])
       if (/@objc\b|@objcMembers\b|#selector\b|#keyPath\b|\bNSClassFromString\b/.test(code)) report.objectiveC.push(place)
       // A line that is all comment holds no secret the app would ship.
@@ -106,7 +108,9 @@ export function describe(report: Report): string {
   if (report.packageTargets.length) lines.push(`Local modules: ${report.packageTargets.map(one => one.name).join(', ')}`)
   if (target.remotePackages.length) lines.push('Packages from the web, not checked:', ...target.remotePackages.map(url => `    ${url}`))
   const found = report.imports.filter(module => available.has(module))
-  lines.push('', `Has a browser version: ${found.join(', ') || 'none'}`)
+  lines.push('', `Has a browser version: ${found.filter(module => !simulated.has(module)).join(', ') || 'none'}`)
+  const pretend = found.filter(module => simulated.has(module))
+  if (pretend.length) lines.push(`Simulated, because a browser can’t do it: ${pretend.join(', ')}`)
   if (report.missing.length) {
     lines.push('', 'No browser version, so the app won’t build yet:')
     for (const { module, places } of report.missing) lines.push(`  ${module}`, ...shown(places))
