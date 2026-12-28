@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>{{name}}: how to embed it</title>
+<style>body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px }</style>
+<p>Upload the <code>site</code> folder, then copy this into your page. Change the address to where you put it.</p>
+<pre><code>&lt;iframe src="https://example.com/site/" title="{{name}}"
+  width="450" height="910" loading="lazy" allow="clipboard-write" style="border: 0"&gt;&lt;/iframe&gt;</code></pre>
+<p>Add <code>?frame=0</code> to the address to leave out the phone around it. This is how it looks, once this page is on a web server too:</p>
+<iframe src="site/" title="{{name}}" width="450" height="910" loading="lazy" style="border: 0"></iframe>
+</html>

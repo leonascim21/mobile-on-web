@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "erasableSyntaxOnly": true,
     "target": "es2023", "module": "nodenext", "strict": true, "noUncheckedIndexedAccess": true,
     "skipLibCheck": true, "types": ["node"], "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true, "outDir": "dist"

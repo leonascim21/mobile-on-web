@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, extname, join, relative, resolve } from 'node:path'
+import { withoutObjectiveC } from './generate/source.ts'
 import { available, simulated } from './runtime.ts'
 import { blank, importedModule } from './swift.ts'
 import { targetsFor } from './xcode/package.ts'
@@ -18,7 +19,7 @@ export interface Report {
   /** Every module the app imports that isn't its own. */
   imports: string[]
   missing: { module: string, places: Place[] }[]
-  /** Uses of the Objective-C runtime, which the standard web SDK doesn't have. */
+  /** Uses of the Objective-C runtime that a build can't replace. */
   objectiveC: Place[]
   otherLanguages: string[]
   secrets: (Place & { what: string })[]
@@ -79,11 +80,12 @@ export function inspect(folder: string, wanted?: string): Report {
     const source = readFileSync(path, 'utf8'), file = relative(root, path)
     report.swiftBytes += Buffer.byteLength(source)
     const original = source.split('\n')
+    const left = blank(withoutObjectiveC(source)).split('\n')
     blank(source).split('\n').forEach((code, index) => {
       const place = { file, line: index + 1 }
       const module = importedModule(code)
       if (module && !own.has(module)) imports.set(module, [...imports.get(module) ?? [], place])
-      if (/@objc\b|@objcMembers\b|#selector\b|#keyPath\b|\bNSClassFromString\b/.test(code)) report.objectiveC.push(place)
+      if (/@objc\b|@objcMembers\b|#selector\b|#keyPath\b|\bNSClassFromString\b/.test(left[index]!)) report.objectiveC.push(place)
       // A line that is all comment holds no secret the app would ship.
       const what = code.trim() && secrets.find(([, pattern]) => pattern.test(original[index]!))?.[0]
       if (what) report.secrets.push({ ...place, what })
@@ -94,13 +96,14 @@ export function inspect(folder: string, wanted?: string): Report {
   return report
 }
 
+export function describePlaces(places: Place[]): string[] {
+  const lines = places.slice(0, 5).map(place => `    ${place.file}:${place.line}`)
+  if (places.length > 5) lines.push(`    and ${places.length - 5} more`)
+  return lines
+}
+
 export function describe(report: Report): string {
   const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-  const shown = (places: Place[]) => {
-    const lines = places.slice(0, 5).map(place => `    ${place.file}:${place.line}`)
-    if (places.length > 5) lines.push(`    and ${places.length - 5} more`)
-    return lines
-  }
   const { target } = report
   const lines = [
     `${target.name}: iOS app, ${count(report.swiftFiles.length, 'Swift file')} (${Math.round(report.swiftBytes / 1024)} KB), ${count(target.resources.length, 'resource')}`,
@@ -113,9 +116,9 @@ export function describe(report: Report): string {
   if (pretend.length) lines.push(`Simulated, because a browser can’t do it: ${pretend.join(', ')}`)
   if (report.missing.length) {
     lines.push('', 'No browser version, so the app won’t build yet:')
-    for (const { module, places } of report.missing) lines.push(`  ${module}`, ...shown(places))
+    for (const { module, places } of report.missing) lines.push(`  ${module}`, ...describePlaces(places))
   }
-  if (report.objectiveC.length) lines.push('', 'Uses the Objective-C runtime, which the standard web SDK doesn’t have:', ...shown(report.objectiveC))
+  if (report.objectiveC.length) lines.push('', 'Uses the Objective-C runtime, which the standard web SDK doesn’t have:', ...describePlaces(report.objectiveC))
   if (report.otherLanguages.length) lines.push('', 'Not Swift, so not supported:', ...report.otherLanguages.slice(0, 5).map(file => `    ${file}`))
   if (report.secrets.length) {
     lines.push('', 'Check these before you publish. Anyone who opens a demo can read what is compiled into it:')

@@ -34,7 +34,8 @@ test('reads Debug settings on top of the project’s', () => {
 test('points at what a browser doesn’t have', () => {
   writeFileSync(join(copy(), 'Todo/Extra.swift'), [
     '// import Commented', 'let text = "import Quoted"', '@preconcurrency import RoomPlan', 'import struct CarPlay.CPAlertAction',
-    'final class Old: NSObject { @objc func tap() {} }', 'let apiKey = "abcdef0123456789"', '// let apiKey = "abcdef0123456789"',
+    'class Old: NSObject { @objc func tap() { NSClassFromString("A"); go(#selector(tap)) } }', 'let apiKey = "abcdef0123456789"', '// let apiKey = "abcdef0123456789"',
+    '@objc func fine() { go(#selector(fine)) }',
   ].join('\n'))
   const report = inspect(folder)
   const at = (line: number) => ({ file: 'Todo/Extra.swift', line })

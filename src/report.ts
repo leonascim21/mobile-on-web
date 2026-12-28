@@ -1,0 +1,79 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { brotliCompressSync, constants } from 'node:zlib'
+import type { Check } from './chrome.ts'
+import type { Config } from './config.ts'
+import type { Report } from './inspect.ts'
+import { runtime } from './runtime.ts'
+
+export interface Outcome {
+  name: string
+  report: Report
+  config: Config
+  simulated: string[]
+  /** Sounds that couldn't be converted, and why. */
+  silent: string[]
+  bytes: number
+  wasm: Uint8Array
+  fast: boolean
+  check?: Check
+}
+
+const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`
+
+/** What a build did, for the person who made it. The same build gives the same report. */
+export function reportFor({ name, report, config, simulated, silent, bytes, wasm, fast, check }: Outcome): string {
+  const list = (items: string[]) => items.map(item => `- ${item}`)
+  const compressed = brotliCompressSync(wasm, { params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_LGWIN]: 24 } }).length
+  const lines = [
+    `# ${name} on the web`, '',
+    `Built from ${report.swiftFiles.length} Swift files with Swift ${runtime.swift} and swiftui-web ${runtime.swiftuiWeb.commit.slice(0, 7)}.`, '',
+    '- `site/` is the demo. Put it on any static host.',
+    '- `embed.html` shows how to put it in another page.', '',
+    '## Size', '',
+    `The app is ${megabytes(bytes)}, or about ${megabytes(compressed)} from a host that compresses with Brotli.`,
+    ...(fast ? ['', '**This is a fast build, for trying things out.** Build without `--fast` before you publish: it will be several times smaller.'] : []), '',
+    '## Does it run?', '',
+  ]
+  if (!check) lines.push('Not checked, because Chrome wasn’t found. Open it yourself before you publish.')
+  else {
+    lines.push({
+      ready: 'Yes. It was opened once in Chrome and showed its first screen (`preview.png`). The other screens are for you to try.',
+      failed: '**No. It crashed when it was opened in Chrome.**',
+      timeout: '**It didn’t finish loading in Chrome within a minute.**',
+    }[check.state])
+    if (check.errors.length) lines.push('', 'Error messages:', '', ...list(check.errors.map(text => `\`${text.replaceAll('`', "'")}\``)))
+  }
+  lines.push('', '## What isn’t real', '')
+  lines.push(...list([
+    ...simulated.map(module => `${module} is simulated.`),
+    ...[...config.overrides].map(([path, file]) => (file === null ? `\`${path}\` is left out.` : `\`${path}\` is replaced by your own version.`)),
+    ...config.requests.map(one => `${one.method} \`${one.url}\` gets a saved answer.`),
+    `${config.requests.length ? 'All other' : 'All'} network requests fail, as if there were no connection.`,
+    ...silent,
+    'Icons are similar ones from Lucide, and text uses another font than Apple’s.',
+    'Vibration, widgets, notifications and work in the background don’t happen.',
+  ]))
+  if (config.arguments.length) lines.push('', `It starts with \`${config.arguments.join(' ')}\`. Add \`?args=…\` to the address to start another way.`)
+  if (report.secrets.length) {
+    lines.push('', '## Check before you publish', '', 'Anyone who opens the demo can read what is compiled into it. These look like secrets:', '',
+      ...list(report.secrets.map(one => `\`${one.file}:${one.line}\` (${one.what})`)))
+  }
+  return lines.join('\n') + '\n'
+}
+
+/** The licences of what a demo is made of, which have to come with it. */
+export function notices(frameworks: string, javaScriptKit: string, wasi: string): string {
+  const parts: [string, string[]][] = [
+    ['swiftui-web (https://github.com/iamcgn/swiftui-web)', [join(frameworks, 'NOTICE'), join(frameworks, 'LICENSE')]],
+    ['JavaScriptKit (https://github.com/swiftwasm/JavaScriptKit)', [join(javaScriptKit, 'LICENSE')]],
+    ['browser_wasi_shim (https://github.com/bjorn3/browser_wasi_shim)', [join(wasi, 'LICENSE-MIT')]],
+  ]
+  return [
+    'This demo was made with mobile-on-web. Besides the app itself it contains:', '',
+    'The Swift standard library and Foundation (https://swift.org), Apache License 2.0 with Runtime Library Exception.',
+    'Icon shapes from Lucide (https://lucide.dev), ISC License.', '',
+    ...parts.flatMap(([title, files]) => ['='.repeat(80), title, '='.repeat(80), '',
+      ...files.map(file => { if (!existsSync(file)) throw new Error(`Missing licence: ${file}`); return readFileSync(file, 'utf8') })]),
+  ].join('\n')
+}
