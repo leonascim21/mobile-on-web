@@ -60,3 +60,8 @@ export function blank(source: string): string {
   code()
   return out.join('')
 }
+
+const importLine = /^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|package|internal|fileprivate|private)\s+)?import\s+(?:(?:struct|class|enum|protocol|func|var|let|typealias)\s+)?(\w+)/
+
+/** The module a line of blanked code imports. */
+export const importedModule = (code: string): string | undefined => importLine.exec(code)?.[1]

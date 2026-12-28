@@ -10,7 +10,8 @@
   },
   "files": [
     "dist",
-    "runtime.lock.json"
+    "runtime.lock.json",
+    "shims"
   ],
   "engines": {
     "node": ">=22"

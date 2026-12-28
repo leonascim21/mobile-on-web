@@ -12,13 +12,19 @@ for (const [name, path] of [['SwiftUIWeb', ''], ['Shadows', 'Packages/Shadows'],
   modules[name] = [...read(join(path, 'Package.swift')).matchAll(/\.library\(name: "(\w+)"/g)]
     .map(match => match[1]).filter(module => !internal.test(module)).sort()
 }
+const swift = read('.swift-version').trim()
+const file = new URL('../runtime.lock.json', import.meta.url)
+const old = JSON.parse(readFileSync(file, 'utf8'))
+// The compiler downloads are checked by hand against swift.org's signatures, so they stay as they are.
+if (old.swift !== swift) throw new Error(`swiftui-web moved to Swift ${swift}: update "toolchains" and "wasmSdk" in runtime.lock.json first`)
 const lock = {
-  swift: read('.swift-version').trim(),
-  wasmSdkChecksum: /WASM_SDK_CHECKSUM="(\w+)"/.exec(read('scripts/bootstrap.sh'))[1],
+  swift,
   swiftuiWeb: {
     repository: 'https://github.com/iamcgn/swiftui-web',
     commit: execFileSync('git', ['-C', checkout, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   },
+  wasmSdk: { url: old.wasmSdk.url, sha256: /WASM_SDK_CHECKSUM="(\w+)"/.exec(read('scripts/bootstrap.sh'))[1] },
+  toolchains: old.toolchains,
   modules,
 }
-writeFileSync(new URL('../runtime.lock.json', import.meta.url), JSON.stringify(lock, null, 2) + '\n')
+writeFileSync(file, JSON.stringify(lock, null, 2) + '\n')
