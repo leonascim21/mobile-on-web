@@ -76,7 +76,7 @@ public struct FamilyActivityPicker: View {
                     .foregroundStyle(.primary)
                 }
             } header: {
-                if let headerText { Text(headerText).textCase(nil) }
+                if let headerText { Text(headerText).textCase(nil).fixedSize(horizontal: false, vertical: true) }
             } footer: {
                 if let footerText { Text(footerText) }
             }

@@ -19,3 +19,6 @@ const standard = ['Swift', 'Observation', 'Synchronization', 'RegexBuilder', '_C
 export const shims = new URL('../shims/', import.meta.url)
 export const simulated = new Set(readdirSync(new URL('Sources/', shims)).filter(name => name !== 'WebLibc'))
 export const available = new Set([...standard, ...Object.values(runtime.modules).flat(), ...simulated])
+
+/** What we add to swiftui-web. */
+export const patch = new URL('../patches/swiftui-web.patch', import.meta.url)

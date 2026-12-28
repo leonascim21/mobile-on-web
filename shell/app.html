@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- The demo never talks to another site. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'">
+<title>{{name}}</title>
+<link rel="icon" href="data:,">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none }
+#app { position: relative; width: 100%; height: 100% }
+#cover { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 16px; background: #fff; color: #17171c; font: 15px/1.4 system-ui, sans-serif; text-align: center; transition: opacity .3s }
+#cover b { font-size: 20px }
+#cover progress { width: 160px; height: 4px; accent-color: currentColor }
+#cover button { font: inherit; padding: 8px 20px; border: 0; border-radius: 99px; background: #17171c; color: #fff; cursor: pointer }
+[data-state=ready] #cover { opacity: 0; pointer-events: none }
+[data-state=failed] #cover progress, :not([data-state=failed]) > body #cover button { display: none }
+@media (prefers-color-scheme: dark) { #cover { background: #17171c; color: #f2f2f5 } #cover button { background: #f2f2f5; color: #17171c } }
+</style>
+</head>
+<body>
+<div id="app" data-platform="ios"></div>
+<div id="cover" role="status"><b>{{name}}</b><progress aria-label="Loading"></progress><span id="message"></span><button onclick="location.reload()">Start again</button></div>
+<script src="app/assets/manifest.js"></script>
+<script type="module">
+import { install } from './app/demo.js?v={{version}}'
+import { installSound } from './app/sound.js?v={{version}}'
+import { instantiate } from './app/instantiate.js?v={{version}}'
+import { defaultBrowserSetup } from './app/platforms/browser.js?v={{version}}'
+
+const page = document.documentElement, bar = document.querySelector('progress')
+const fail = error => {
+  console.error(error)
+  if (page.dataset.state === 'failed') return
+  document.querySelector('#message').textContent = page.dataset.state === 'ready' ? 'The demo stopped.' : 'The demo couldn’t start.'
+  page.dataset.state = 'failed'
+}
+// A crash in the app ends as an error nobody catches.
+addEventListener('error', event => { if (event.error instanceof WebAssembly.RuntimeError) fail(event.error) })
+addEventListener('unhandledrejection', event => { if (event.reason instanceof WebAssembly.RuntimeError) fail(event.reason) })
+document.addEventListener('swiftuiwebready', () => { page.dataset.state = 'ready' }, { once: true })
+
+try {
+  const setup = {{setup}}
+  const args = install(setup)
+  const sound = installSound(setup.sounds, 'app/assets/')
+  const response = await fetch('app/{{wasm}}?v={{version}}')
+  if (!response.ok) throw new Error(`The app didn’t load (${response.status})`)
+  // Counted after decompression, so against the size the build wrote down.
+  let received = 0
+  const counted = response.body.pipeThrough(new TransformStream({
+    transform(chunk, out) { bar.value = (received += chunk.length) / {{bytes}}; out.enqueue(chunk) },
+  }))
+  const module = await WebAssembly.compileStreaming(new Response(counted, { headers: { 'content-type': 'application/wasm' } }))
+  await sound
+  await instantiate(await defaultBrowserSetup({ module, args }))
+} catch (error) {
+  fail(error)
+}
+</script>
+</body>
+</html>

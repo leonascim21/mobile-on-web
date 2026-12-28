@@ -4,9 +4,10 @@ import { mkdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { pipeline } from 'node:stream/promises'
+import { fileURLToPath } from 'node:url'
 import { home } from './home.ts'
 import { run } from './run.ts'
-import { type Download, runtime } from './runtime.ts'
+import { type Download, patch, runtime } from './runtime.ts'
 
 const names: Record<string, string> = { noble: 'ubuntu24.04', jammy: 'ubuntu22.04', bookworm: 'debian12' }
 
@@ -96,6 +97,7 @@ function steps(): Step[] {
         await git('fetch', '--quiet', '--depth', '1', repository, commit)
         await git('checkout', '--quiet', 'FETCH_HEAD')
         if ((await git('rev-parse', 'HEAD')).trim() !== commit) throw new Error('swiftui-web came with another commit than the pinned one')
+        await git('apply', '--whitespace=nowarn', fileURLToPath(patch))
         await finish(out, frameworks)
       },
     },

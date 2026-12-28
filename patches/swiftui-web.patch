@@ -1,0 +1,1876 @@
+diff --git a/Examples/Launches/Sources/Launches/SpeechCheck.swift b/Examples/Launches/Sources/Launches/SpeechCheck.swift
+index 5b24ff7..73ce438 100644
+--- a/Examples/Launches/Sources/Launches/SpeechCheck.swift
++++ b/Examples/Launches/Sources/Launches/SpeechCheck.swift
+@@ -78,7 +78,7 @@ final class SpeechCheck: ObservableObject {
+                 show()
+                 // A tap's cadence: 1024 frames per buffer, at the file's rate.
+                 var index = 0
+-                let format = AVAudioFormat(standardFormatWithSampleRate: frames.1, channels: 1)
++                let format = AVAudioFormat(standardFormatWithSampleRate: frames.1, channels: 1)!
+                 while index < frames.0.count {
+                     let end = min(index + 1024, frames.0.count)
+                     guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(end - index)), let channel = buffer.floatChannelData?[0] else { break }
+diff --git a/Package.swift b/Package.swift
+index 42f394f..8c8891a 100644
+--- a/Package.swift
++++ b/Package.swift
+@@ -164,7 +164,8 @@ let package = Package(
+         // too (AVFAudioHost and the like), so the browser host installs them without linking the
+         // frameworks into every app (decision 0006).
+         .target(name: "AVFAudioHost", dependencies: [.product(name: "WebFoundation", package: "WebGraphics")], swiftSettings: [.treatAllWarnings(as: .error)]),
+-        .target(name: "AVFAudio", dependencies: ["AVFAudioHost", .product(name: "WebFoundation", package: "WebGraphics")], swiftSettings: [.treatAllWarnings(as: .error)]),
++        .target(name: "AVFAudio", dependencies: ["AVFAudioHost", .product(name: "WebFoundation", package: "WebGraphics"),
++                                                 .product(name: "JavaScriptKit", package: "JavaScriptKit", condition: .when(platforms: [.wasi]))], swiftSettings: [.treatAllWarnings(as: .error)]),
+         .target(name: "AVCaptureHost", swiftSettings: [.treatAllWarnings(as: .error)]),
+         .target(name: "AVFoundation", dependencies: ["AVFAudio", "AVCaptureHost", .product(name: "WebFoundation", package: "WebGraphics"), .product(name: "UIKitWebCore", package: "UIKitWeb"),
+                                                 .product(name: "WebCoreImage", package: "WebGraphics"),
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/App/UIWindow.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/App/UIWindow.swift
+index 4f38d1b..445a384 100644
+--- a/Packages/UIKitWeb/Sources/UIKitWebCore/App/UIWindow.swift
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/App/UIWindow.swift
+@@ -216,6 +216,16 @@ public final class UIApplication: UIResponder {
+         guard let receiver else { return false }
+         receiver._send(action, passing: sender, and: event)
+         return true
++        #elseif os(WASI)
++        let receiver: AnyObject?
++        if let target = target.map({ $0 as AnyObject }) {
++            receiver = action._isAnswered(by: target) ? target : nil
++        } else {
++            let start = UIKitScene.shared.firstResponder ?? self
++            receiver = start.target(forAction: action, withSender: sender).map { $0 as AnyObject }
++                ?? delegate.map { $0 as AnyObject }.flatMap { action._isAnswered(by: $0) ? $0 : nil }
++        }
++        return action._send(to: receiver, passing: sender, and: event)
+         #else
+         return false
+         #endif
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/UINavigationController.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/UINavigationController.swift
+index 75985e2..c8a47d9 100644
+--- a/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/UINavigationController.swift
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/UINavigationController.swift
+@@ -783,7 +783,7 @@ final class BarPlatterButton: UIControl {
+     /// its menu.
+     private func itemTapped() {
+         guard let item, item.primaryAction == nil else { return }
+-        #if canImport(ObjectiveC)
++        #if canImport(ObjectiveC) || os(WASI)
+         if let selector = item.action as? Selector {
+             UIApplication.shared.sendAction(selector, to: item.target, from: item, for: nil)
+             return
+@@ -796,7 +796,7 @@ final class BarPlatterButton: UIControl {
+     override var longPressMenu: UIMenu? { item?.primaryAction != nil || sendsSelector ? item?.menu : nil }
+     /// Whether a tap sends the item's selector (the runtime build), leaving its menu to a long press.
+     private var sendsSelector: Bool {
+-        #if canImport(ObjectiveC)
++        #if canImport(ObjectiveC) || os(WASI)
+         return item?.primaryAction == nil && item?.action is Selector
+         #else
+         return false
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Controls/UIControl.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Controls/UIControl.swift
+index b5c0620..50eb8dd 100644
+--- a/Packages/UIKitWeb/Sources/UIKitWebCore/Controls/UIControl.swift
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/Controls/UIControl.swift
+@@ -159,7 +159,7 @@ open class UIControl: UIView {
+         addAction(UIAction { [weak self] _ in if let self { action(self) } }, for: controlEvents)
+     }
+ 
+-    #if canImport(ObjectiveC)
++    #if canImport(ObjectiveC) || os(WASI)
+     /// The targets and selectors added with `addTarget(_:action:for:)`, each sent by an action in
+     /// `actions` so the two kinds fire in the order they were added. A target is held weakly, as
+     /// UIKit holds it.
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Events/Keyboard.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Events/Keyboard.swift
+index 2c82a0f..45bde80 100644
+--- a/Packages/UIKitWeb/Sources/UIKitWebCore/Events/Keyboard.swift
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/Events/Keyboard.swift
+@@ -330,18 +330,18 @@ extension UIKitScene {
+             handler(keyCommand)
+             return true
+         }
+-        #if canImport(ObjectiveC)
++        #if canImport(ObjectiveC) || os(WASI)
+         guard let action = command.action else { return false }
+         var responder = start
+         while let current = responder {
+             if current.canPerformAction(action, withSender: command) {
+-                current._send(action, passing: command)
++                action._send(to: current, passing: command)
+                 return true
+             }
+             responder = current.next
+         }
+         if let delegate = UIApplication.shared.delegate as? UIResponder, delegate.canPerformAction(action, withSender: command) {
+-            delegate._send(action, passing: command)
++            action._send(to: delegate, passing: command)
+             return true
+         }
+         #endif
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Events/TouchRouter.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Events/TouchRouter.swift
+index 96bb654..ea781a3 100644
+--- a/Packages/UIKitWeb/Sources/UIKitWebCore/Events/TouchRouter.swift
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/Events/TouchRouter.swift
+@@ -23,6 +23,18 @@ final class TouchRouter {
+     /// The view the touch in progress landed on.
+     var hitView: UIView? { activeTouch?.view }
+ 
++    /// A single tap on one of these controls is the control's, not a recognizer's on a view behind
++    /// it. ("Interacting with other UI controls" in UIGestureRecognizer's documentation.)
++    private static func isTap(_ recognizer: UIGestureRecognizer, meantForAControlIn hit: UIView?) -> Bool {
++        guard let tap = recognizer as? UITapGestureRecognizer, tap.numberOfTapsRequired == 1, tap.numberOfTouchesRequired == 1 else { return false }
++        var view = hit
++        while let v = view, v !== recognizer.view {
++            if v is UIButton || v is UISwitch || v is UIStepper || v is UISegmentedControl || v is UIPageControl { return (v as? UIControl)?.isEnabled ?? false }
++            view = v.superview
++        }
++        return false
++    }
++
+     /// A press at `point` (in `window`'s coordinates).
+     func pointerDown(at point: CGPoint, in window: UIWindow, type: PointerType, time: Double) {
+         UIKitScene.shared.focusSystem.showsFocusRing = false   // a touch hides the keyboard's focus ring
+@@ -39,7 +51,7 @@ final class TouchRouter {
+         var recognizers: [UIGestureRecognizer] = []
+         var view: UIView? = hit
+         while let v = view {
+-            recognizers += (v.gestureRecognizers ?? []).filter { $0.isEnabled && ($0.delegate?.gestureRecognizer($0, shouldReceive: touch) ?? true) }
++            recognizers += (v.gestureRecognizers ?? []).filter { $0.isEnabled && !Self.isTap($0, meantForAControlIn: hit) && ($0.delegate?.gestureRecognizer($0, shouldReceive: touch) ?? true) }
+             view = v.superview
+         }
+         touch.gestureRecognizers = recognizers
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Events/UIGestureRecognizer.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Events/UIGestureRecognizer.swift
+index 3dab9fe..cb1e517 100644
+--- a/Packages/UIKitWeb/Sources/UIKitWebCore/Events/UIGestureRecognizer.swift
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/Events/UIGestureRecognizer.swift
+@@ -82,7 +82,7 @@ open class UIGestureRecognizer: UIResponderBase {
+         handlers.append(handler)
+     }
+ 
+-    #if canImport(ObjectiveC)
++    #if canImport(ObjectiveC) || os(WASI)
+     /// The targets and selectors added with `addTarget(_:action:)`, sent after the handlers.
+     /// A target is held weakly, as UIKit holds it; one that has gone is skipped.
+     private var targetActions: [(target: Weak, action: Selector)] = []
+@@ -112,7 +112,7 @@ open class UIGestureRecognizer: UIResponderBase {
+ 
+     private func sendTargetActions() {
+         for entry in targetActions {
+-            (entry.target.object as? NSObject)?._send(entry.action, passing: self)
++            entry.action._send(to: entry.target.object, passing: self)
+         }
+     }
+     #endif
+@@ -175,7 +175,7 @@ open class UIGestureRecognizer: UIResponderBase {
+         // Actions see began, changed, ended and cancelled; a failure is not reported.
+         if newState != .possible, newState != .failed {
+             for handler in handlers { handler(self) }
+-            #if canImport(ObjectiveC)
++            #if canImport(ObjectiveC) || os(WASI)
+             sendTargetActions()
+             #endif
+         }
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Layers/CADisplayLink.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Layers/CADisplayLink.swift
+index 9453f24..c262393 100644
+--- a/Packages/UIKitWeb/Sources/UIKitWebCore/Layers/CADisplayLink.swift
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/Layers/CADisplayLink.swift
+@@ -63,12 +63,12 @@ public final class CADisplayLink: _CADisplayLinkBase {
+         super.init()
+     }
+ 
+-    #if canImport(ObjectiveC)
++    #if canImport(ObjectiveC) || os(WASI)
+     /// iOS's link: `selector` is sent to `target` with the link each frame. As on iOS the link
+     /// keeps its target until it is invalidated.
+     public convenience init(target: Any, selector: Selector) {
+         let object = target as AnyObject
+-        self.init { link in (object as? NSObject)?._send(selector, passing: link) }
++        self.init { link in selector._send(to: object, passing: link) }
+     }
+     #endif
+ 
+@@ -124,9 +124,14 @@ private let mediaTimeStart: Double = 1000
+ /// differences between two readings mean anything (here the clock reads `mediaTimeStart` at its
+ /// first reading).
+ public func CACurrentMediaTime() -> Double {
++    #if os(WASI)
++    // The same clock as Mach's, as on Apple's platforms.
++    return Double(mach_absolute_time()) / 1e9
++    #else
+     let elapsed = ContinuousClock.now - mediaTimeOrigin
+     let (seconds, attoseconds) = elapsed.components
+     return mediaTimeStart + Double(seconds) + Double(attoseconds) / 1e18
++    #endif
+ }
+ #endif
+ 
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Views/UIResponder.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Views/UIResponder.swift
+index 4aa9e54..e3f33d3 100644
+--- a/Packages/UIKitWeb/Sources/UIKitWebCore/Views/UIResponder.swift
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/Views/UIResponder.swift
+@@ -13,19 +13,19 @@ public typealias UIResponderBase = NSObject
+ open class UIResponderBase {
+     public init() {}
+ 
+-    // NSObject's sends by selector, as UIKit's responders inherit them. Without the runtime no
+-    // method is registered under a selector, so a responder responds to none and a send
++    // NSObject's sends by selector, as UIKit's responders inherit them. Without the runtime a
++    // responder responds only to a selector that carries its method, and a send
+     // returns nothing: Kingfisher's `UIApplication.responds(to: "sharedApplication")` check
+     // takes its branch for an app extension. Nonisolated, as NSObject's are.
+-    nonisolated open func responds(to aSelector: Selector!) -> Bool { false }
++    nonisolated open func responds(to aSelector: Selector!) -> Bool { aSelector._isAnswered(by: self) }
+     nonisolated open class func responds(to aSelector: Selector!) -> Bool { false }
+     nonisolated open class func instancesRespond(to aSelector: Selector!) -> Bool { false }
+     /// The class an archive records: the class itself, as NSObject's root-class method answers
+     /// (`tableView.register(UITableViewCell.classForCoder(), forCellReuseIdentifier:)`).
+     nonisolated open class func classForCoder() -> AnyClass { self }
+-    nonisolated open func perform(_ aSelector: Selector!) -> Unmanaged<AnyObject>! { nil }
+-    nonisolated open func perform(_ aSelector: Selector!, with object: Any!) -> Unmanaged<AnyObject>! { nil }
+-    nonisolated open func perform(_ aSelector: Selector!, with object1: Any!, with object2: Any!) -> Unmanaged<AnyObject>! { nil }
++    nonisolated open func perform(_ aSelector: Selector!) -> Unmanaged<AnyObject>! { aSelector._send(to: self, passing: nil); return nil }
++    nonisolated open func perform(_ aSelector: Selector!, with object: Any!) -> Unmanaged<AnyObject>! { aSelector._send(to: self, passing: object); return nil }
++    nonisolated open func perform(_ aSelector: Selector!, with object1: Any!, with object2: Any!) -> Unmanaged<AnyObject>! { aSelector._send(to: self, passing: object1, and: object2); return nil }
+     nonisolated open class func perform(_ aSelector: Selector!) -> Unmanaged<AnyObject>! { nil }
+     nonisolated open class func perform(_ aSelector: Selector!, with object: Any!) -> Unmanaged<AnyObject>! { nil }
+     nonisolated open class func perform(_ aSelector: Selector!, with object1: Any!, with object2: Any!) -> Unmanaged<AnyObject>! { nil }
+@@ -123,6 +123,8 @@ open class UIResponder: UIResponderBase {
+             return implementation(type(of: self)) != implementation(UIResponder.self)
+         }
+         return responds(to: action)
++        #elseif os(WASI)
++        return !["toggleBoldface:", "toggleItalics:", "toggleUnderline:"].contains(action.name) && action._isAnswered(by: self)
+         #else
+         return false
+         #endif
+diff --git a/Packages/UIKitWeb/Tests/UIKitWebTests/GestureTests.swift b/Packages/UIKitWeb/Tests/UIKitWebTests/GestureTests.swift
+index f5f69cc..033de8a 100644
+--- a/Packages/UIKitWeb/Tests/UIKitWebTests/GestureTests.swift
++++ b/Packages/UIKitWeb/Tests/UIKitWebTests/GestureTests.swift
+@@ -43,6 +43,28 @@ import UIKit
+         #expect(states == [.ended, .ended])
+     }
+ 
++    @Test func aButtonsTapIsNotTheTapOfWhatIsBehindIt() {
++        let view = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
++        let button = UIButton(frame: CGRect(x: 100, y: 100, width: 100, height: 44))
++        view.addSubview(button)
++        var seen: [String] = []
++        button.addTarget(nil, action: { _ in seen.append("button") }, for: .touchUpInside)
++        view.addGestureRecognizer(UITapGestureRecognizer { _ in seen.append("behind") })
++        let scene = makeScene(view)
++        press(scene, from: CGPoint(x: 150, y: 120), to: CGPoint(x: 150, y: 120))
++        #expect(seen == ["button"])
++        press(scene, from: CGPoint(x: 20, y: 20), to: CGPoint(x: 20, y: 20), start: 1, end: 1.1)
++        #expect(seen == ["button", "behind"])
++        // One on the button itself sees the touch first, and a disabled button takes none.
++        button.addGestureRecognizer(UITapGestureRecognizer { _ in seen.append("on it") })
++        press(scene, from: CGPoint(x: 150, y: 120), to: CGPoint(x: 150, y: 120), start: 2, end: 2.1)
++        #expect(seen == ["button", "behind", "on it"])
++        button.isEnabled = false
++        button.gestureRecognizers = nil
++        press(scene, from: CGPoint(x: 150, y: 120), to: CGPoint(x: 150, y: 120), start: 3, end: 3.1)
++        #expect(seen == ["button", "behind", "on it", "behind"])
++    }
++
+     @Test func screenEdgePansStartAtTheirEdge() {
+         let view = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+         var states: [UIGestureRecognizer.State] = []
+diff --git a/Packages/WebGraphics/Sources/SwiftFoundation/NSObject.swift b/Packages/WebGraphics/Sources/SwiftFoundation/NSObject.swift
+index d6efff8..05be3e5 100644
+--- a/Packages/WebGraphics/Sources/SwiftFoundation/NSObject.swift
++++ b/Packages/WebGraphics/Sources/SwiftFoundation/NSObject.swift
+@@ -9,11 +9,67 @@
+ 
+ /// A command name (`onCommand`); `#selector` needs an Objective-C runtime, so commands are
+ /// named by their selector string ("copy:", "selectAll:").
+-public struct Selector: Hashable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible {
++///
++/// A selector can also carry the method it stands for: `Selector("tap:", Hands.tap(_:))` is what
++/// mobile-on-web makes of `#selector(Hands.tap(_:))`. Then an object answers it when it has the
++/// type the method belongs to. A page has one thread, so a method is called at once whatever
++/// actor it belongs to. Two selectors are equal when their names are, as with the runtime.
++public struct Selector: Hashable, @unchecked Sendable, ExpressibleByStringLiteral, CustomStringConvertible {
+     public let name: String
++    private var answers: ((AnyObject) -> Bool)?
++    private var call: ((AnyObject, Any?, Any?) -> Bool)?
++
+     public init(_ name: String) { self.name = name }
+     public init(stringLiteral value: String) { self.name = value }
+     public var description: String { name }
++    public static func == (a: Selector, b: Selector) -> Bool { a.name == b.name }
++    public func hash(into hasher: inout Hasher) { hasher.combine(name) }
++
++    public init<Target, Result>(_ name: String, _ method: @escaping (Target) -> @isolated(any) () -> Result) {
++        self.name = name
++        let method = unsafeBitCast(method, to: ((Target) -> () -> Result).self)
++        answers = { $0 is Target }
++        call = { target, _, _ in
++            guard let target = target as? Target else { return false }
++            _ = method(target)()
++            return true
++        }
++    }
++    public init<Target, First, Result>(_ name: String, _ method: @escaping (Target) -> @isolated(any) (First) -> Result) {
++        self.name = name.contains(":") ? name : name + ":"
++        let method = unsafeBitCast(method, to: ((Target) -> (First) -> Result).self)
++        answers = { $0 is Target }
++        call = { target, first, _ in
++            guard let target = target as? Target, let first = Self.argument(first, First.self) else { return false }
++            _ = method(target)(first)
++            return true
++        }
++    }
++    public init<Target, First, Second, Result>(_ name: String, _ method: @escaping (Target) -> @isolated(any) (First, Second) -> Result) {
++        self.name = name
++        let method = unsafeBitCast(method, to: ((Target) -> (First, Second) -> Result).self)
++        answers = { $0 is Target }
++        call = { target, first, second in
++            guard let target = target as? Target, let first = Self.argument(first, First.self), let second = Self.argument(second, Second.self) else { return false }
++            _ = method(target)(first, second)
++            return true
++        }
++    }
++
++    /// `nil` fits a method that takes an optional.
++    private static func argument<Value>(_ value: Any?, _ type: Value.Type) -> Value? {
++        if let value { return value as? Value }
++        return Any?.none as? Value
++    }
++
++    /// Whether `object` has the method.
++    public func _isAnswered(by object: AnyObject) -> Bool { answers?(object) ?? false }
++    /// Calls the method on `object` with as many arguments as it takes.
++    @discardableResult
++    public func _send(to object: AnyObject?, passing argument: Any?, and second: Any? = nil) -> Bool {
++        guard let object, let call else { return false }
++        return call(object, argument, second)
++    }
+ }
+ 
+ public struct NSKeyValueChangeKey: Hashable, RawRepresentable, Sendable {
+@@ -75,16 +131,16 @@ open class NSObject: NSObjectProtocol, Hashable, CustomStringConvertible {
+     /// (`UITableViewCell.classForCoder()`, which apps register cells with).
+     open class func classForCoder() -> AnyClass { self }
+ 
+-    // Sending a message by selector. Without the runtime no method is registered under a
+-    // selector, so an object responds to none and a send returns nothing: code that checks
++    // Sending a message by selector. Without the runtime an object responds only to a selector
++    // that carries its method, and a send returns nothing: code that checks
+     // first (`responds(to:)`, then `perform`), as Kingfisher does for `sharedApplication`,
+     // takes its branch for a missing method. A class overrides these to answer for itself.
+-    open func responds(to aSelector: Selector!) -> Bool { false }
++    open func responds(to aSelector: Selector!) -> Bool { aSelector._isAnswered(by: self) }
+     open class func responds(to aSelector: Selector!) -> Bool { false }
+     open class func instancesRespond(to aSelector: Selector!) -> Bool { false }
+-    open func perform(_ aSelector: Selector!) -> Unmanaged<AnyObject>! { nil }
+-    open func perform(_ aSelector: Selector!, with object: Any!) -> Unmanaged<AnyObject>! { nil }
+-    open func perform(_ aSelector: Selector!, with object1: Any!, with object2: Any!) -> Unmanaged<AnyObject>! { nil }
++    open func perform(_ aSelector: Selector!) -> Unmanaged<AnyObject>! { aSelector._send(to: self, passing: nil); return nil }
++    open func perform(_ aSelector: Selector!, with object: Any!) -> Unmanaged<AnyObject>! { aSelector._send(to: self, passing: object); return nil }
++    open func perform(_ aSelector: Selector!, with object1: Any!, with object2: Any!) -> Unmanaged<AnyObject>! { aSelector._send(to: self, passing: object1, and: object2); return nil }
+     open class func perform(_ aSelector: Selector!) -> Unmanaged<AnyObject>! { nil }
+     open class func perform(_ aSelector: Selector!, with object: Any!) -> Unmanaged<AnyObject>! { nil }
+     open class func perform(_ aSelector: Selector!, with object1: Any!, with object2: Any!) -> Unmanaged<AnyObject>! { nil }
+diff --git a/Packages/WebGraphics/Sources/WebCoreImage/CIFilter.swift b/Packages/WebGraphics/Sources/WebCoreImage/CIFilter.swift
+index 7407d3f..4c78085 100644
+--- a/Packages/WebGraphics/Sources/WebCoreImage/CIFilter.swift
++++ b/Packages/WebGraphics/Sources/WebCoreImage/CIFilter.swift
+@@ -69,7 +69,7 @@ open class CIFilter: CustomStringConvertible, NSCopying {
+         kind = nil
+     }
+ 
+-    private init(name: String, kind: Kind?, inputs: [String: Any]) {
++    init(name: String, kind: Kind?, inputs: [String: Any]) {
+         self.name = name
+         self.kind = kind
+         self.inputs = inputs
+diff --git a/Packages/WebGraphics/Sources/WebCoreImage/CIFilterBuiltins.swift b/Packages/WebGraphics/Sources/WebCoreImage/CIFilterBuiltins.swift
+new file mode 100644
+index 0000000..475401c
+--- /dev/null
++++ b/Packages/WebGraphics/Sources/WebCoreImage/CIFilterBuiltins.swift
+@@ -0,0 +1,111 @@
++// The built-in filters under Apple's typed names (`CoreImage.CIFilterBuiltins`): one function a
++// filter, and a protocol for what can be set on it. Only the filters CIFilter.swift has; an app
++// that uses another one doesn't compile.
++
++#if !canImport(CoreGraphics) || os(WASI)
++import WebFoundation
++
++public protocol CIFilterProtocol: AnyObject {
++    var outputImage: CIImage? { get }
++}
++
++public protocol CIColorControls: CIFilterProtocol {
++    var inputImage: CIImage? { get set }
++    var saturation: Float { get set }
++    var brightness: Float { get set }
++    var contrast: Float { get set }
++}
++public protocol CIExposureAdjust: CIFilterProtocol {
++    var inputImage: CIImage? { get set }
++    var ev: Float { get set }
++}
++public protocol CIColorMatrix: CIFilterProtocol {
++    var inputImage: CIImage? { get set }
++    var rVector: CIVector { get set }
++    var gVector: CIVector { get set }
++    var bVector: CIVector { get set }
++    var aVector: CIVector { get set }
++    var biasVector: CIVector { get set }
++}
++public protocol CIColorInvert: CIFilterProtocol {
++    var inputImage: CIImage? { get set }
++}
++public protocol CISepiaTone: CIFilterProtocol {
++    var inputImage: CIImage? { get set }
++    var intensity: Float { get set }
++}
++public protocol CIPhotoEffect: CIFilterProtocol {
++    var inputImage: CIImage? { get set }
++}
++public protocol CIGaussianBlur: CIFilterProtocol {
++    var inputImage: CIImage? { get set }
++    var radius: Float { get set }
++}
++public protocol CICompositeOperation: CIFilterProtocol {
++    var inputImage: CIImage? { get set }
++    var backgroundImage: CIImage? { get set }
++}
++public protocol CIQRCodeGenerator: CIFilterProtocol {
++    var message: Data { get set }
++    var correctionLevel: String { get set }
++}
++
++/// The one filter behind them all, which reads and writes the inputs by key.
++private final class BuiltIn: CIFilter, CIColorControls, CIExposureAdjust, CIColorMatrix, CIColorInvert, CISepiaTone, CIPhotoEffect, CIGaussianBlur, CICompositeOperation, CIQRCodeGenerator {
++    init(_ name: String) { super.init(name: name, kind: CIFilter.kinds[name], inputs: CIFilter.kinds[name]?.defaults ?? [:]) }
++    override func copy(with zone: NSZone? = nil) -> Any {
++        let copy = BuiltIn(name)
++        for key in inputKeys { copy.setValue(value(forKey: key), forKey: key) }
++        return copy
++    }
++
++    private func vector(_ key: String, _ standard: CIVector) -> CIVector { value(forKey: key) as? CIVector ?? standard }
++
++    var inputImage: CIImage? { get { image(kCIInputImageKey) } set { setValue(newValue, forKey: kCIInputImageKey) } }
++    var saturation: Float { get { Float(number(kCIInputSaturationKey)) } set { setValue(newValue, forKey: kCIInputSaturationKey) } }
++    var brightness: Float { get { Float(number(kCIInputBrightnessKey)) } set { setValue(newValue, forKey: kCIInputBrightnessKey) } }
++    var contrast: Float { get { Float(number(kCIInputContrastKey)) } set { setValue(newValue, forKey: kCIInputContrastKey) } }
++    var ev: Float { get { Float(number(kCIInputEVKey)) } set { setValue(newValue, forKey: kCIInputEVKey) } }
++    var rVector: CIVector { get { vector("inputRVector", CIVector(x: 1, y: 0, z: 0, w: 0)) } set { setValue(newValue, forKey: "inputRVector") } }
++    var gVector: CIVector { get { vector("inputGVector", CIVector(x: 0, y: 1, z: 0, w: 0)) } set { setValue(newValue, forKey: "inputGVector") } }
++    var bVector: CIVector { get { vector("inputBVector", CIVector(x: 0, y: 0, z: 1, w: 0)) } set { setValue(newValue, forKey: "inputBVector") } }
++    var aVector: CIVector { get { vector("inputAVector", CIVector(x: 0, y: 0, z: 0, w: 1)) } set { setValue(newValue, forKey: "inputAVector") } }
++    var biasVector: CIVector { get { vector(kCIInputBiasVectorKey, CIVector(x: 0, y: 0, z: 0, w: 0)) } set { setValue(newValue, forKey: kCIInputBiasVectorKey) } }
++    var intensity: Float { get { Float(number(kCIInputIntensityKey)) } set { setValue(newValue, forKey: kCIInputIntensityKey) } }
++    var radius: Float { get { Float(number(kCIInputRadiusKey)) } set { setValue(newValue, forKey: kCIInputRadiusKey) } }
++    var backgroundImage: CIImage? { get { image(kCIInputBackgroundImageKey) } set { setValue(newValue, forKey: kCIInputBackgroundImageKey) } }
++    var message: Data { get { value(forKey: "inputMessage") as? Data ?? Data() } set { setValue(newValue, forKey: "inputMessage") } }
++    var correctionLevel: String { get { value(forKey: "inputCorrectionLevel") as? String ?? "M" } set { setValue(newValue, forKey: "inputCorrectionLevel") } }
++}
++
++extension CIFilter {
++    public static func colorControls() -> any CIFilter & CIColorControls { BuiltIn("CIColorControls") }
++    public static func exposureAdjust() -> any CIFilter & CIExposureAdjust { BuiltIn("CIExposureAdjust") }
++    public static func colorMatrix() -> any CIFilter & CIColorMatrix { BuiltIn("CIColorMatrix") }
++    public static func colorInvert() -> any CIFilter & CIColorInvert { BuiltIn("CIColorInvert") }
++    public static func sepiaTone() -> any CIFilter & CISepiaTone { BuiltIn("CISepiaTone") }
++    public static func photoEffectMono() -> any CIFilter & CIPhotoEffect { BuiltIn("CIPhotoEffectMono") }
++    public static func photoEffectNoir() -> any CIFilter & CIPhotoEffect { BuiltIn("CIPhotoEffectNoir") }
++    public static func photoEffectTonal() -> any CIFilter & CIPhotoEffect { BuiltIn("CIPhotoEffectTonal") }
++    public static func gaussianBlur() -> any CIFilter & CIGaussianBlur { BuiltIn("CIGaussianBlur") }
++    public static func sourceOverCompositing() -> any CIFilter & CICompositeOperation { BuiltIn("CISourceOverCompositing") }
++    public static func multiplyCompositing() -> any CIFilter & CICompositeOperation { BuiltIn("CIMultiplyCompositing") }
++    public static func sourceAtopCompositing() -> any CIFilter & CICompositeOperation { BuiltIn("CISourceAtopCompositing") }
++    public static func multiplyBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CIMultiplyBlendMode") }
++    public static func screenBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CIScreenBlendMode") }
++    public static func overlayBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CIOverlayBlendMode") }
++    public static func darkenBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CIDarkenBlendMode") }
++    public static func lightenBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CILightenBlendMode") }
++    public static func colorDodgeBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CIColorDodgeBlendMode") }
++    public static func colorBurnBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CIColorBurnBlendMode") }
++    public static func softLightBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CISoftLightBlendMode") }
++    public static func hardLightBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CIHardLightBlendMode") }
++    public static func differenceBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CIDifferenceBlendMode") }
++    public static func exclusionBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CIExclusionBlendMode") }
++    public static func hueBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CIHueBlendMode") }
++    public static func saturationBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CISaturationBlendMode") }
++    public static func colorBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CIColorBlendMode") }
++    public static func luminosityBlendMode() -> any CIFilter & CICompositeOperation { BuiltIn("CILuminosityBlendMode") }
++    public static func qrCodeGenerator() -> any CIFilter & CIQRCodeGenerator { BuiltIn("CIQRCodeGenerator") }
++}
++#endif
+diff --git a/Packages/WebGraphics/Sources/WebFoundation/DarwinSurface.swift b/Packages/WebGraphics/Sources/WebFoundation/DarwinSurface.swift
+index ac1279d..20e45b8 100644
+--- a/Packages/WebGraphics/Sources/WebFoundation/DarwinSurface.swift
++++ b/Packages/WebGraphics/Sources/WebFoundation/DarwinSurface.swift
+@@ -5,6 +5,34 @@
+ // loads no libraries, so the loader and the image list find nothing; a `CVarArg` value travels
+ // as itself, and WebFoundation's formatters read it from there.
+ #if os(WASI)
++import WASILibc
++
++// MARK: - Mach's clock
++
++private let machOrigin = ContinuousClock.now
++
++/// Nanoseconds on a monotonic clock. It starts at 1000 seconds, because Apple's counts the
++/// system's uptime and apps count on readings that aren't small.
++public func mach_absolute_time() -> UInt64 {
++    // The origin first: it is made on first use, and must not be later than now.
++    let origin = machOrigin
++    let (seconds, attoseconds) = origin.duration(to: .now).components
++    return UInt64(1000 + seconds) * 1_000_000_000 + UInt64(attoseconds / 1_000_000_000)
++}
++public func mach_continuous_time() -> UInt64 { mach_absolute_time() }
++
++public struct mach_timebase_info_data_t: Sendable {
++    public var numer: UInt32
++    public var denom: UInt32
++    public init(numer: UInt32 = 0, denom: UInt32 = 0) {
++        self.numer = numer
++        self.denom = denom
++    }
++}
++@discardableResult public func mach_timebase_info(_ info: UnsafeMutablePointer<mach_timebase_info_data_t>) -> Int32 {
++    info.pointee = mach_timebase_info_data_t(numer: 1, denom: 1)
++    return 0
++}
+ 
+ // MARK: - Dynamic loading
+ 
+@@ -111,4 +139,15 @@ extension Date: @retroactive CVarArg {
+ extension UUID: @retroactive CVarArg {
+     public var _cVarArgEncoding: [Int] { [0] }
+ }
++
++// MARK: - The C library's memory functions
++
++// Apple's headers let an optional pointer through (`memset(buffer.mData, 0, n)`), and this
++// platform's don't. As there, a missing one is a crash.
++@discardableResult public func memset(_ b: UnsafeMutableRawPointer!, _ c: Int32, _ len: Int) -> UnsafeMutableRawPointer! {
++    WASILibc.memset(b!, c, len)
++}
++@discardableResult public func memmove(_ dst: UnsafeMutableRawPointer!, _ src: UnsafeRawPointer!, _ len: Int) -> UnsafeMutableRawPointer! {
++    WASILibc.memmove(dst!, src!, len)
++}
+ #endif
+diff --git a/Packages/WebGraphics/Sources/WebFoundation/Dispatch.swift b/Packages/WebGraphics/Sources/WebFoundation/Dispatch.swift
+index 7595350..f4ea37c 100644
+--- a/Packages/WebGraphics/Sources/WebFoundation/Dispatch.swift
++++ b/Packages/WebGraphics/Sources/WebFoundation/Dispatch.swift
+@@ -156,7 +156,7 @@ public enum DispatchPredicate: Sendable {
+ /// the page's one thread, so there is nothing a check could tell apart: it always passes.
+ public func dispatchPrecondition(condition: @autoclosure () -> DispatchPredicate) {}
+ 
+-public final class DispatchQueue: Hashable, @unchecked Sendable {
++public class DispatchQueue: Hashable, @unchecked Sendable {
+     public struct Attributes: OptionSet, Sendable {
+         public let rawValue: Int
+         public init(rawValue: Int) { self.rawValue = rawValue }
+@@ -549,4 +549,15 @@ final class _DispatchTimer: DispatchSourceTimer, @unchecked Sendable {
+         }
+     }
+ }
++
++/// A queue an actor can run on. The page has one thread, so whoever asks is always on it.
++public final class DispatchSerialQueue: DispatchQueue, SerialExecutor, @unchecked Sendable {
++    public func enqueue(_ job: consuming ExecutorJob) {
++        let job = UnownedJob(job)
++        async { job.runSynchronously(on: self.asUnownedSerialExecutor()) }
++    }
++    public func asUnownedSerialExecutor() -> UnownedSerialExecutor { UnownedSerialExecutor(ordinary: self) }
++    public func checkIsolated() {}
++    public func isIsolatingCurrentContext() -> Bool? { true }
++}
+ #endif
+diff --git a/Packages/WebGraphics/Sources/WebFoundation/Lifecycle.swift b/Packages/WebGraphics/Sources/WebFoundation/Lifecycle.swift
+index 31c405c..f59c1a5 100644
+--- a/Packages/WebGraphics/Sources/WebFoundation/Lifecycle.swift
++++ b/Packages/WebGraphics/Sources/WebFoundation/Lifecycle.swift
+@@ -64,12 +64,12 @@ public final class Timer: _WebObjectBase, @unchecked Sendable {
+         task?.cancel()
+         task = nil
+         action = nil
+-        #if canImport(ObjectiveC)
++        #if canImport(ObjectiveC) || os(WASI)
+         _userInfo = nil
+         #endif
+     }
+ 
+-    #if canImport(ObjectiveC)
++    #if canImport(ObjectiveC) || os(WASI)
+     /// What the timer was made with for its target (`userInfo`).
+     public private(set) var userInfo: Any? {
+         get { _userInfo?.value }
+@@ -85,7 +85,7 @@ public final class Timer: _WebObjectBase, @unchecked Sendable {
+                             userInfo: Any?, repeats yesOrNo: Bool) {
+         let target = _Box(aTarget as AnyObject)
+         self.init(timeInterval: ti, repeats: yesOrNo) { timer in
+-            _ = (target.value as? NSObject)?._send(aSelector, passing: timer)
++            aSelector._send(to: target.value, passing: timer)
+         }
+         self.userInfo = userInfo
+     }
+@@ -189,7 +189,7 @@ public final class NotificationCenter: _WebObjectBase, @unchecked Sendable {
+         observers = observers.filter { $0.value.owner != owner || (name != nil && $0.value.name != name) }
+     }
+ 
+-    #if canImport(ObjectiveC)
++    #if canImport(ObjectiveC) || os(WASI)
+     /// Sends `selector` to `observer` for each matching post while the observer lives. A
+     /// selector with no argument (`synchronize`, `refresh`) is sent with none, one with an
+     /// argument (`keyboardWillShow:`) with the notification, which bridges to Objective-C as
+@@ -199,7 +199,11 @@ public final class NotificationCenter: _WebObjectBase, @unchecked Sendable {
+         nextID += 1
+         observers[nextID] = Observer(name: name, object: object.map { $0 as AnyObject }, filtersObject: object != nil,
+                                      block: { notification in
+-                                         _ = (target.object as? NSObject)?._send(selector, passing: notification._bridgeToObjectiveC())
++                                         #if canImport(ObjectiveC)
++                                         selector._send(to: target.object, passing: notification._bridgeToObjectiveC())
++                                         #else
++                                         selector._send(to: target.object, passing: notification)
++                                         #endif
+                                      },
+                                      owner: ObjectIdentifier(observer as AnyObject))
+     }
+diff --git a/Packages/WebGraphics/Sources/WebFoundation/Responder.swift b/Packages/WebGraphics/Sources/WebFoundation/Responder.swift
+index 69c962c..2427f80 100644
+--- a/Packages/WebGraphics/Sources/WebFoundation/Responder.swift
++++ b/Packages/WebGraphics/Sources/WebFoundation/Responder.swift
+@@ -123,6 +123,10 @@ public struct Selector: Hashable, Sendable, ExpressibleByStringLiteral, CustomSt
+     public init(_ name: String) { self.name = name }
+     public init(stringLiteral value: String) { self.name = value }
+     public var description: String { name }
++    // On wasm a selector can carry its method (SwiftFoundation's NSObject.swift); not here.
++    public func _isAnswered(by object: AnyObject) -> Bool { false }
++    @discardableResult
++    public func _send(to object: AnyObject?, passing argument: Any?, and second: Any? = nil) -> Bool { false }
+ }
+ 
+ #endif
+diff --git a/Packages/WebGraphics/Sources/WebFoundation/SelectorSend.swift b/Packages/WebGraphics/Sources/WebFoundation/SelectorSend.swift
+index f148279..291f74a 100644
+--- a/Packages/WebGraphics/Sources/WebFoundation/SelectorSend.swift
++++ b/Packages/WebGraphics/Sources/WebFoundation/SelectorSend.swift
+@@ -20,3 +20,15 @@ extension NSObject {
+     }
+ }
+ #endif
++
++#if canImport(ObjectiveC)
++extension Selector {
++    /// Sends the selector to an object, as the stand-in without a runtime does.
++    @discardableResult
++    public func _send(to object: AnyObject?, passing argument: Any?, and second: Any? = nil) -> Bool {
++        guard let object = object as? NSObject else { return false }
++        object._send(self, passing: argument, and: second)
++        return true
++    }
++}
++#endif
+diff --git a/Sources/AVFAudio/AVAudio.swift b/Sources/AVFAudio/AVAudio.swift
+index 91e5234..2e61a88 100644
+--- a/Sources/AVFAudio/AVAudio.swift
++++ b/Sources/AVFAudio/AVAudio.swift
+@@ -5,8 +5,11 @@
+ // The module is host-agnostic: a host installs `_AVAudioHost` (the browser host with Web Audio
+ // and `getUserMedia`; without a host, players play nothing, the engine fails to start and no
+ // permission is granted). Written against Scrumdinger's AudioService and SpeechService.
+-import WebFoundation
+ @_exported import AVFAudioHost
++@_exported import WebFoundation   // as Apple's AVFAudio re-exports Foundation, and with it the C library
++#if os(WASI)
++@_exported import WASILibc
++#endif
+ 
+ // MARK: - The host
+ 
+@@ -211,6 +214,8 @@ public final class AVAudioSession {
+     public var sampleRate: Double { 48_000 }
+     public var outputVolume: Float { 1 }
+     public var isOtherAudioPlaying: Bool { false }
++    /// A page can't tell what else plays, so nothing has to make room.
++    public var secondaryAudioShouldBeSilencedHint: Bool { false }
+     public var inputNumberOfChannels: Int { 1 }
+     public var outputNumberOfChannels: Int { 2 }
+     public var availableCategories: [Category] { [.ambient, .soloAmbient, .playback, .record, .playAndRecord, .multiRoute] }
+@@ -234,7 +239,12 @@ public final class AVAudioSession {
+     public func setActive(_ active: Bool, options: SetActiveOptions) throws { isActive = active }
+     public func overrideOutputAudioPort(_ portOverride: PortOverride) throws {}
+     public func setPreferredSampleRate(_ sampleRate: Double) throws {}
+-    public func setPreferredIOBufferDuration(_ duration: TimeInterval) throws {}
++    public func setPreferredIOBufferDuration(_ duration: TimeInterval) throws { preferredIOBufferDuration = duration }
++    public private(set) var preferredIOBufferDuration: TimeInterval = 0
++    /// What a browser's audio thread asks for at a time: 128 frames.
++    public var ioBufferDuration: TimeInterval { 128 / sampleRate }
++    public var inputLatency: TimeInterval { 0 }
++    public var outputLatency: TimeInterval { _WebEngine.latency }
+ 
+     // MARK: Ports and routes
+ 
+@@ -326,6 +336,11 @@ extension AVAudioSession {
+     }
+ }
+ 
++extension AVAudioSession {
++    public enum SilenceSecondaryAudioHintType: UInt, Sendable { case end = 0, begin = 1 }
++}
++
++public let AVAudioSessionSilenceSecondaryAudioHintTypeKey = "AVAudioSessionSilenceSecondaryAudioHintTypeKey"
+ public let AVAudioSessionInterruptionTypeKey = "AVAudioSessionInterruptionTypeKey"
+ public let AVAudioSessionInterruptionOptionKey = "AVAudioSessionInterruptionOptionKey"
+ public let AVAudioSessionRouteChangeReasonKey = "AVAudioSessionRouteChangeReasonKey"
+@@ -477,20 +492,18 @@ public final class AVAudioApplication {
+ 
+ /// A class that represents a buffer of audio data with a format. Mono float samples here.
+ /// Immutable, so it is sendable, as Apple's is.
+-public class AVAudioFormat: CustomStringConvertible, @unchecked Sendable {
++public class AVAudioFormat: CustomStringConvertible, Hashable, @unchecked Sendable {
+     public let sampleRate: Double
+     public let channelCount: UInt32
+     public let commonFormat: AVAudioCommonFormat
+     public let isInterleaved: Bool
+ 
+-    public init(standardFormatWithSampleRate sampleRate: Double, channels: UInt32) {
+-        self.sampleRate = sampleRate
+-        channelCount = channels
+-        commonFormat = .pcmFormatFloat32
+-        isInterleaved = false
++    public convenience init?(standardFormatWithSampleRate sampleRate: Double, channels: UInt32) {
++        self.init(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: channels, interleaved: false)
+     }
+ 
+     public init?(commonFormat: AVAudioCommonFormat, sampleRate: Double, channels: UInt32, interleaved: Bool) {
++        guard sampleRate > 0, channels > 0, commonFormat != .otherFormat else { return nil }
+         self.sampleRate = sampleRate
+         channelCount = channels
+         self.commonFormat = commonFormat
+@@ -498,7 +511,17 @@ public class AVAudioFormat: CustomStringConvertible, @unchecked Sendable {
+     }
+ 
+     public var isStandard: Bool { commonFormat == .pcmFormatFloat32 && !isInterleaved }
+-    public var description: String { "<AVAudioFormat: \(channelCount) ch, \(Int(sampleRate)) Hz, Float32\(isInterleaved ? ", interleaved" : ", deinterleaved")>" }
++    public var description: String { "<AVAudioFormat: \(channelCount) ch, \(Int(sampleRate)) Hz, \(commonFormat)\(isInterleaved ? ", interleaved" : ", deinterleaved")>" }
++
++    public static func == (a: AVAudioFormat, b: AVAudioFormat) -> Bool {
++        a.sampleRate == b.sampleRate && a.channelCount == b.channelCount && a.commonFormat == b.commonFormat && a.isInterleaved == b.isInterleaved
++    }
++    public func hash(into hasher: inout Hasher) {
++        hasher.combine(sampleRate)
++        hasher.combine(channelCount)
++        hasher.combine(commonFormat)
++        hasher.combine(isInterleaved)
++    }
+ }
+ 
+ public enum AVAudioCommonFormat: UInt, Sendable {
+@@ -514,75 +537,6 @@ public typealias AVAudioChannelCount = UInt32
+ public typealias AVAudioNodeBus = Int
+ public typealias AVAudioFramePosition = Int64
+ 
+-/// A buffer of audio data in PCM format, one float array per channel behind the pointers.
+-public class AVAudioPCMBuffer {
+-    public let format: AVAudioFormat
+-    public let frameCapacity: AVAudioFrameCount
+-    public var frameLength: AVAudioFrameCount
+-    private let channels: UnsafeMutablePointer<UnsafeMutablePointer<Float>>
+-    private let channelCount: Int
+-
+-    public init?(pcmFormat format: AVAudioFormat, frameCapacity: AVAudioFrameCount) {
+-        self.format = format
+-        self.frameCapacity = frameCapacity
+-        frameLength = 0
+-        channelCount = Int(format.channelCount)
+-        channels = UnsafeMutablePointer<UnsafeMutablePointer<Float>>.allocate(capacity: max(1, channelCount))
+-        for channel in 0..<channelCount {
+-            let samples = UnsafeMutablePointer<Float>.allocate(capacity: Int(max(1, frameCapacity)))
+-            samples.initialize(repeating: 0, count: Int(max(1, frameCapacity)))
+-            channels[channel] = samples
+-        }
+-    }
+-
+-    /// A buffer holding `samples` (mono) at `sampleRate`.
+-    package convenience init(samples: [Float], sampleRate: Double) {
+-        self.init(pcmFormat: AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1), frameCapacity: AVAudioFrameCount(samples.count))!
+-        samples.withUnsafeBufferPointer { source in
+-            if let base = source.baseAddress, !samples.isEmpty { channels[0].update(from: base, count: samples.count) }
+-        }
+-        frameLength = AVAudioFrameCount(samples.count)
+-    }
+-
+-    deinit {
+-        for channel in 0..<channelCount { channels[channel].deallocate() }
+-        channels.deallocate()
+-    }
+-
+-    /// The buffer's audio samples as floating point values, one pointer per channel.
+-    public var floatChannelData: UnsafePointer<UnsafeMutablePointer<Float>>? {
+-        format.commonFormat == .pcmFormatFloat32 ? UnsafePointer(channels) : nil
+-    }
+-    public var int16ChannelData: UnsafePointer<UnsafeMutablePointer<Int16>>? { nil }
+-    public var int32ChannelData: UnsafePointer<UnsafeMutablePointer<Int32>>? { nil }
+-    public var stride: Int { 1 }
+-
+-    /// Channel `channel`'s first `frameLength` samples.
+-    public func _samples(channel: Int = 0) -> [Float] {
+-        guard channel < channelCount else { return [] }
+-        return Array(UnsafeBufferPointer(start: channels[channel], count: Int(frameLength)))
+-    }
+-}
+-
+-/// A moment in an audio stream: the sample time at a sample rate.
+-public class AVAudioTime {
+-    public let sampleTime: AVAudioFramePosition
+-    public let sampleRate: Double
+-    public let hostTime: UInt64
+-    public init(sampleTime: AVAudioFramePosition, atRate sampleRate: Double) {
+-        self.sampleTime = sampleTime
+-        self.sampleRate = sampleRate
+-        hostTime = UInt64(Date().timeIntervalSince1970 * 1_000_000_000)
+-    }
+-    public init(hostTime: UInt64) {
+-        self.hostTime = hostTime
+-        sampleTime = 0
+-        sampleRate = 0
+-    }
+-    public var isSampleTimeValid: Bool { sampleRate > 0 }
+-    public var isHostTimeValid: Bool { true }
+-}
+-
+ // MARK: - AVAudioEngine
+ 
+ public typealias AVAudioNodeTapBlock = (AVAudioPCMBuffer, AVAudioTime) -> Void
+@@ -593,7 +547,9 @@ public class AVAudioNode {
+     public var numberOfInputs: Int { 1 }
+     public var numberOfOutputs: Int { 1 }
+     package var taps: [AVAudioNodeBus: (bufferSize: AVAudioFrameCount, block: AVAudioNodeTapBlock)] = [:]
+-    package var format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)
++    package var format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
++    /// This node in the page's sound (AVAudioNodes.swift).
++    package var web: _WebNode?
+ 
+     package init() {}
+ 
+@@ -618,7 +574,7 @@ public final class AVAudioInputNode: AVAudioNode {
+     public var voiceProcessingBypassed = false
+ 
+     package func deliver(_ samples: [Float], sampleRate: Double, position: AVAudioFramePosition) {
+-        if sampleRate != format.sampleRate { format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) }
++        if sampleRate != format.sampleRate { format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)! }
+         for (_, tap) in taps {
+             let buffer = AVAudioPCMBuffer(samples: samples, sampleRate: sampleRate)
+             tap.block(buffer, AVAudioTime(sampleTime: position, atRate: sampleRate))
+@@ -627,9 +583,19 @@ public final class AVAudioInputNode: AVAudioNode {
+ }
+ 
+ public final class AVAudioOutputNode: AVAudioNode {}
+-public final class AVAudioMixerNode: AVAudioNode {
+-    public var outputVolume: Float = 1
+-    public override init() { super.init() }
++public final class AVAudioMixerNode: AVAudioNode, AVAudioMixing {
++    public var outputVolume: Float = 1 { didSet { web?.setVolume(Double(outputVolume)) } }
++    public var volume: Float = 1 { didSet { web?.setInputVolume(Double(volume)) } }
++    public var pan: Float = 0 { didSet { web?.setPan(Double(pan)) } }
++    public override init() {
++        super.init()
++        web = _WebNode("mixer")
++    }
++}
++
++public enum AVAudioEngineManualRenderingMode: Int, Sendable { case offline = 0, realtime = 1 }
++public enum AVAudioEngineManualRenderingStatus: Int, Sendable {
++    case error = -1, success = 0, insufficientDataFromInputNode = 1, cannotDoInCurrentContext = 2
+ }
+ 
+ /// An object that manages a graph of audio nodes: the microphone in, the speakers out.
+@@ -642,19 +608,49 @@ public final class AVAudioEngine {
+     private var position: AVAudioFramePosition = 0
+     public var isAutoShutdownEnabled = false
+     public var isInManualRenderingMode: Bool { false }
++    /// Rendering into a buffer by hand isn't offered: it needs an answer at once, and a page's
++    /// sound comes later. The engine keeps playing to the speakers.
++    public func enableManualRenderingMode(_ mode: AVAudioEngineManualRenderingMode, format: AVAudioFormat, maximumFrameCount: AVAudioFrameCount) throws {
++        throw StartError(description: "AVAudioEngine: no manual rendering in a browser")
++    }
++    public func disableManualRenderingMode() {}
++    public var manualRenderingFormat: AVAudioFormat { mainMixerNode.format }
++    public func renderOffline(_ numberOfFrames: AVAudioFrameCount, to buffer: AVAudioPCMBuffer) throws -> AVAudioEngineManualRenderingStatus {
++        throw StartError(description: "AVAudioEngine: no manual rendering in a browser")
++    }
++
++    package let web = _WebEngine()
+ 
+     public init() {
+         inputNode.engine = self
+         outputNode.engine = self
+         mainMixerNode.engine = self
++        web?.attach(mainMixerNode.web)
++        web?.connectToOutput(mainMixerNode.web)
+     }
+ 
+-    public func attach(_ node: AVAudioNode) { node.engine = self }
+-    public func detach(_ node: AVAudioNode) { node.engine = nil }
+-    public func connect(_ node1: AVAudioNode, to node2: AVAudioNode, format: AVAudioFormat?) {}
+-    public func connect(_ node1: AVAudioNode, to node2: AVAudioNode, fromBus bus1: AVAudioNodeBus, toBus bus2: AVAudioNodeBus, format: AVAudioFormat?) {}
+-    public func disconnectNodeInput(_ node: AVAudioNode) {}
+-    public func disconnectNodeOutput(_ node: AVAudioNode) {}
++    deinit { web?.close() }
++
++    public func attach(_ node: AVAudioNode) {
++        node.engine = self
++        web?.attach(node.web)
++    }
++    public func detach(_ node: AVAudioNode) {
++        node.engine = nil
++        web?.detach(node.web)
++    }
++    public func connect(_ node1: AVAudioNode, to node2: AVAudioNode, format: AVAudioFormat?) {
++        if let format {
++            node1.format = format
++            web?.prefer(rate: format.sampleRate)
++        }
++        if node2 === outputNode { web?.connectToOutput(node1.web) } else { node1.web?.connect(to: node2.web) }
++    }
++    public func connect(_ node1: AVAudioNode, to node2: AVAudioNode, fromBus bus1: AVAudioNodeBus, toBus bus2: AVAudioNodeBus, format: AVAudioFormat?) {
++        connect(node1, to: node2, format: format)
++    }
++    public func disconnectNodeInput(_ node: AVAudioNode) { web?.disconnectInputs(of: node.web) }
++    public func disconnectNodeOutput(_ node: AVAudioNode) { node.web?.disconnect() }
+     public func prepare() {}
+ 
+     public struct StartError: Error, CustomStringConvertible {
+@@ -664,6 +660,11 @@ public final class AVAudioEngine {
+     /// Starts the engine: opens the microphone when a tap wants it (the host asks the browser for it).
+     public func start() throws {
+         guard !isRunning else { return }
++        web?.start()
++        guard !inputNode.taps.isEmpty else {
++            isRunning = true
++            return
++        }
+         guard let open = _AVAudioHost.openMicrophone else { throw StartError(description: "AVAudioEngine: no audio host") }
+         let bufferSize = Int(inputNode.taps.values.map(\.bufferSize).max() ?? 1024)
+         nonisolated(unsafe) let node = inputNode
+@@ -685,10 +686,12 @@ public final class AVAudioEngine {
+         capture?.stop()
+         capture = nil
+         isRunning = false
++        web?.pause()
+     }
+ 
+     public func stop() {
+         pause()
++        web?.stop()
+         position = 0
+     }
+ 
+diff --git a/Sources/AVFAudio/AVAudioBuffers.swift b/Sources/AVFAudio/AVAudioBuffers.swift
+new file mode 100644
+index 0000000..85d70a2
+--- /dev/null
++++ b/Sources/AVFAudio/AVAudioBuffers.swift
+@@ -0,0 +1,313 @@
++// Buffers in every PCM format, the C structures behind them, moments in a stream, and files.
++// A page decodes sound asynchronously and `AVAudioFile` reads it at once, so the page decodes the
++// app's short sounds before the app starts. A long one (music) is silent in its buffer until the
++// page has it.
++import WebFoundation
++#if os(WASI)
++import JavaScriptKit
++#endif
++
++// MARK: - Core Audio's structures
++
++public struct AudioBuffer {
++    public var mNumberChannels: UInt32
++    public var mDataByteSize: UInt32
++    public var mData: UnsafeMutableRawPointer?
++    public init(mNumberChannels: UInt32 = 0, mDataByteSize: UInt32 = 0, mData: UnsafeMutableRawPointer? = nil) {
++        self.mNumberChannels = mNumberChannels
++        self.mDataByteSize = mDataByteSize
++        self.mData = mData
++    }
++}
++
++/// A count, and then that many buffers: the first is `mBuffers`.
++public struct AudioBufferList {
++    public var mNumberBuffers: UInt32
++    public var mBuffers: AudioBuffer
++    public init(mNumberBuffers: UInt32 = 0, mBuffers: AudioBuffer = AudioBuffer()) {
++        self.mNumberBuffers = mNumberBuffers
++        self.mBuffers = mBuffers
++    }
++}
++
++public struct AudioTimeStamp {
++    public var mSampleTime: Double = 0
++    public var mHostTime: UInt64 = 0
++    public var mRateScalar: Double = 1
++    public init() {}
++}
++
++/// An `AudioBufferList` as a collection of its buffers.
++public struct UnsafeMutableAudioBufferListPointer: RandomAccessCollection, MutableCollection {
++    public var unsafeMutablePointer: UnsafeMutablePointer<AudioBufferList>
++    public init(_ p: UnsafeMutablePointer<AudioBufferList>) { unsafeMutablePointer = p }
++    public init?(_ p: UnsafeMutablePointer<AudioBufferList>?) {
++        guard let p else { return nil }
++        unsafeMutablePointer = p
++    }
++
++    private var buffers: UnsafeMutablePointer<AudioBuffer> {
++        (UnsafeMutableRawPointer(unsafeMutablePointer) + MemoryLayout<AudioBufferList>.offset(of: \.mBuffers)!).assumingMemoryBound(to: AudioBuffer.self)
++    }
++    public var count: Int {
++        get { Int(unsafeMutablePointer.pointee.mNumberBuffers) }
++        nonmutating set { unsafeMutablePointer.pointee.mNumberBuffers = UInt32(newValue) }
++    }
++    public var startIndex: Int { 0 }
++    public var endIndex: Int { count }
++    public subscript(index: Int) -> AudioBuffer {
++        get { buffers[index] }
++        nonmutating set { buffers[index] = newValue }
++    }
++
++    public static func sizeInBytes(maximumBuffers: Int) -> Int {
++        MemoryLayout<AudioBufferList>.size + Swift.max(0, maximumBuffers - 1) * MemoryLayout<AudioBuffer>.stride
++    }
++    /// A list with room for `maximumBuffers`, which the caller frees.
++    public static func allocate(maximumBuffers: Int) -> UnsafeMutableAudioBufferListPointer {
++        let size = sizeInBytes(maximumBuffers: maximumBuffers)
++        let memory = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: MemoryLayout<AudioBufferList>.alignment)
++        memory.initializeMemory(as: UInt8.self, repeating: 0, count: size)
++        let list = UnsafeMutableAudioBufferListPointer(memory.assumingMemoryBound(to: AudioBufferList.self))
++        list.count = maximumBuffers
++        return list
++    }
++}
++
++// MARK: - Buffers
++
++/// A buffer of audio data in PCM format: one stretch of memory for each channel, or one for all
++/// of them when they are interleaved.
++public class AVAudioPCMBuffer {
++    public let format: AVAudioFormat
++    public let frameCapacity: AVAudioFrameCount
++    public var frameLength: AVAudioFrameCount = 0 {
++        didSet { for index in 0..<list.count { list[index].mDataByteSize = frameLength * UInt32(stride * sampleSize) } }
++    }
++    private let list: UnsafeMutableAudioBufferListPointer
++    /// Where each channel's first sample is.
++    private let channels: UnsafeMutablePointer<UnsafeMutableRawPointer>
++    private let sampleSize: Int
++    /// How many samples the page still has to bring, and who waits for them.
++    private var missing = 0
++    private var waiting: [() -> Void] = []
++
++    public init?(pcmFormat format: AVAudioFormat, frameCapacity: AVAudioFrameCount) {
++        switch format.commonFormat {
++        case .pcmFormatFloat32, .pcmFormatInt32: sampleSize = 4
++        case .pcmFormatInt16: sampleSize = 2
++        case .pcmFormatFloat64: sampleSize = 8
++        case .otherFormat: return nil
++        }
++        self.format = format
++        self.frameCapacity = frameCapacity
++        let count = Int(format.channelCount), perBuffer = format.isInterleaved ? count : 1
++        list = .allocate(maximumBuffers: format.isInterleaved ? 1 : count)
++        channels = .allocate(capacity: count)
++        let size = max(1, Int(frameCapacity)) * perBuffer * sampleSize
++        for index in 0..<list.count {
++            let memory = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 8)
++            memory.initializeMemory(as: UInt8.self, repeating: 0, count: size)
++            list[index] = AudioBuffer(mNumberChannels: UInt32(perBuffer), mDataByteSize: 0, mData: memory)
++        }
++        for channel in 0..<count {
++            (channels + channel).initialize(to: format.isInterleaved ? list[0].mData! + channel * sampleSize : list[channel].mData!)
++        }
++    }
++
++    /// A buffer holding `samples` (mono) at `sampleRate`.
++    package convenience init(samples: [Float], sampleRate: Double) {
++        self.init(pcmFormat: AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)!, frameCapacity: AVAudioFrameCount(samples.count))!
++        samples.withUnsafeBufferPointer { _write($0, channel: 0, at: 0) }
++        frameLength = AVAudioFrameCount(samples.count)
++    }
++
++    deinit {
++        for buffer in list { buffer.mData?.deallocate() }
++        UnsafeMutableRawPointer(list.unsafeMutablePointer).deallocate()
++        channels.deallocate()
++    }
++
++    private func data<Sample>(_ common: AVAudioCommonFormat, _: Sample.Type) -> UnsafePointer<UnsafeMutablePointer<Sample>>? {
++        guard format.commonFormat == common else { return nil }
++        return UnsafeRawPointer(channels).assumingMemoryBound(to: UnsafeMutablePointer<Sample>.self)
++    }
++    /// The buffer's samples, one pointer per channel. The next sample is `stride` further.
++    public var floatChannelData: UnsafePointer<UnsafeMutablePointer<Float>>? { data(.pcmFormatFloat32, Float.self) }
++    public var int16ChannelData: UnsafePointer<UnsafeMutablePointer<Int16>>? { data(.pcmFormatInt16, Int16.self) }
++    public var int32ChannelData: UnsafePointer<UnsafeMutablePointer<Int32>>? { data(.pcmFormatInt32, Int32.self) }
++    public var stride: Int { format.isInterleaved ? Int(format.channelCount) : 1 }
++    public var mutableAudioBufferList: UnsafeMutablePointer<AudioBufferList> { list.unsafeMutablePointer }
++    public var audioBufferList: UnsafePointer<AudioBufferList> { UnsafePointer(list.unsafeMutablePointer) }
++
++    /// Channel `channel`'s first `frameLength` samples, whatever the format.
++    public func _samples(channel: Int = 0) -> [Float] {
++        guard channel < Int(format.channelCount) else { return [] }
++        let count = Int(frameLength), step = stride, data = channels[channel]
++        func read<Sample>(_: Sample.Type, _ convert: (Sample) -> Float) -> [Float] {
++            let samples = data.assumingMemoryBound(to: Sample.self)
++            return [Float](unsafeUninitializedCapacity: count) { result, filled in
++                for frame in 0..<count { (result.baseAddress! + frame).initialize(to: convert(samples[frame * step])) }
++                filled = count
++            }
++        }
++        return switch format.commonFormat {
++        case .pcmFormatInt16: read(Int16.self) { Float($0) / 32_768 }
++        case .pcmFormatInt32: read(Int32.self) { Float($0) / 2_147_483_648 }
++        case .pcmFormatFloat64: read(Double.self) { Float($0) }
++        default: read(Float.self) { $0 }
++        }
++    }
++
++    /// Writes samples in this buffer's own format.
++    package func _write(_ samples: UnsafeBufferPointer<Float>, channel: Int, at start: Int) {
++        let step = stride, data = channels[channel], count = Swift.min(samples.count, Int(frameCapacity) - start)
++        guard count > 0 else { return }
++        func write<Sample>(_: Sample.Type, _ convert: (Float) -> Sample) {
++            let place = data.assumingMemoryBound(to: Sample.self)
++            for frame in 0..<count { place[(start + frame) * step] = convert(samples[frame]) }
++        }
++        switch format.commonFormat {
++        case .pcmFormatInt16: write(Int16.self) { Int16(max(-32_768, min(32_767, ($0 * 32_768).rounded()))) }
++        case .pcmFormatInt32: write(Int32.self) { Int32(max(-2_147_483_648, min(2_147_483_520, $0 * 2_147_483_648))) }
++        case .pcmFormatFloat64: write(Double.self) { Double($0) }
++        default: write(Float.self) { $0 }
++        }
++    }
++
++    package func _expect() { missing += 1 }
++    package func _arrived() {
++        missing -= 1
++        guard missing == 0 else { return }
++        let ready = waiting
++        waiting = []
++        for work in ready { work() }
++    }
++    /// Runs `work` once every sample is there, which is mostly now.
++    package func _whenFilled(_ work: @escaping () -> Void) {
++        if missing == 0 { work() } else { waiting.append(work) }
++    }
++}
++
++// MARK: - Time
++
++/// A moment in an audio stream: a sample's number at a sample rate, a time on Mach's clock, or both.
++public class AVAudioTime {
++    public let sampleTime: AVAudioFramePosition
++    public let sampleRate: Double
++    public let hostTime: UInt64
++    public let isHostTimeValid: Bool
++    public var isSampleTimeValid: Bool { sampleRate > 0 }
++
++    public init(sampleTime: AVAudioFramePosition, atRate sampleRate: Double) {
++        self.sampleTime = sampleTime
++        self.sampleRate = sampleRate
++        hostTime = 0
++        isHostTimeValid = false
++    }
++    public init(hostTime: UInt64) {
++        self.hostTime = hostTime
++        isHostTimeValid = true
++        sampleTime = 0
++        sampleRate = 0
++    }
++    public init(hostTime: UInt64, sampleTime: AVAudioFramePosition, atRate sampleRate: Double) {
++        self.hostTime = hostTime
++        isHostTimeValid = true
++        self.sampleTime = sampleTime
++        self.sampleRate = sampleRate
++    }
++
++    public static func hostTime(forSeconds seconds: TimeInterval) -> UInt64 { UInt64(max(0, seconds) * 1e9) }
++    public static func seconds(forHostTime hostTime: UInt64) -> TimeInterval { Double(hostTime) / 1e9 }
++    package static var now: UInt64 {
++        #if os(WASI)
++        mach_absolute_time()
++        #else
++        hostTime(forSeconds: Date().timeIntervalSince1970)
++        #endif
++    }
++}
++
++// MARK: - Files
++
++/// A sound that came with the app, for reading. The build wrote down how long each one is.
++public class AVAudioFile {
++    public let url: URL
++    public let fileFormat: AVAudioFormat
++    public let processingFormat: AVAudioFormat
++    public let length: AVAudioFramePosition
++    public var framePosition: AVAudioFramePosition = 0
++
++    public struct ReadError: Error, CustomStringConvertible {
++        public let description: String
++    }
++
++    public convenience init(forReading fileURL: URL) throws {
++        try self.init(forReading: fileURL, commonFormat: .pcmFormatFloat32, interleaved: false)
++    }
++
++    public init(forReading fileURL: URL, commonFormat format: AVAudioCommonFormat, interleaved: Bool) throws {
++        url = fileURL
++        #if os(WASI)
++        guard let sound = _WebSound.page?.about?(fileURL.absoluteString).object, let rate = sound.rate.number,
++              let channels = sound.channels.number, let frames = sound.frames.number,
++              let own = AVAudioFormat(standardFormatWithSampleRate: rate, channels: UInt32(channels)),
++              let processing = AVAudioFormat(commonFormat: format, sampleRate: rate, channels: UInt32(channels), interleaved: interleaved)
++        else { throw ReadError(description: "AVAudioFile: \(fileURL.lastPathComponent) isn't a sound that came with the app") }
++        fileFormat = own
++        processingFormat = processing
++        length = AVAudioFramePosition(frames)
++        #else
++        throw ReadError(description: "AVAudioFile: there is no page to decode it")
++        #endif
++    }
++
++    public func read(into buffer: AVAudioPCMBuffer) throws { try read(into: buffer, frameCount: buffer.frameCapacity) }
++
++    /// Reads from `framePosition` on, and moves it along.
++    public func read(into buffer: AVAudioPCMBuffer, frameCount frames: AVAudioFrameCount) throws {
++        guard buffer.format.channelCount == processingFormat.channelCount else { throw ReadError(description: "AVAudioFile: the buffer has another number of channels") }
++        let start = Int(framePosition), count = min(Int(min(frames, buffer.frameCapacity)), Int(length) - start)
++        guard count > 0 else { throw ReadError(description: "AVAudioFile: read past the end") }
++        buffer.frameLength = AVAudioFrameCount(count)
++        framePosition += AVAudioFramePosition(count)
++        #if os(WASI)
++        let page = _WebSound.page
++        if let samples = page?.samples?(url.absoluteString).object {
++            Self.copy(samples, into: buffer, from: start, count: count)
++        } else if let promise = page?.load?(url.absoluteString).object.flatMap(JSPromise.init) {
++            buffer._expect()
++            _ = promise.then(success: { samples in
++                if let samples = samples.object { Self.copy(samples, into: buffer, from: start, count: count) }
++                buffer._arrived()
++                return .undefined
++            }, failure: { _ in
++                buffer._arrived()
++                return .undefined
++            })
++        }
++        #endif
++    }
++
++    #if os(WASI)
++    /// Copies in pieces, because the app's memory never shrinks again.
++    private static func copy(_ samples: JSObject, into buffer: AVAudioPCMBuffer, from start: Int, count: Int) {
++        let size = 65_536
++        withUnsafeTemporaryAllocation(of: Float.self, capacity: size) { piece in
++            for channel in 0..<Int(buffer.format.channelCount) {
++                guard let data = samples[channel].object else { continue }
++                for offset in stride(from: 0, to: count, by: size) {
++                    let end = min(count, offset + size)
++                    // Not a `subarray`: JavaScriptKit copies the whole buffer behind one.
++                    guard let part = data.slice?(start + offset, start + end).object else { continue }
++                    let array = JSTypedArray<Float>(unsafelyWrapping: part), length = array.length
++                    let place = UnsafeMutableBufferPointer(rebasing: piece[0..<length])
++                    array.copyMemory(to: place)
++                    buffer._write(UnsafeBufferPointer(place), channel: channel, at: offset)
++                }
++            }
++        }
++    }
++    #endif
++}
+diff --git a/Sources/AVFAudio/AVAudioNodes.swift b/Sources/AVFAudio/AVAudioNodes.swift
+new file mode 100644
+index 0000000..0396af0
+--- /dev/null
++++ b/Sources/AVFAudio/AVAudioNodes.swift
+@@ -0,0 +1,241 @@
++// The nodes an app plugs into `AVAudioEngine`, over the page's Web Audio. The page side is the
++// demo page's sound.js, which installs `mobileOnWebSound`; without it an engine runs in silence.
++import WebFoundation
++#if os(WASI)
++import JavaScriptKit
++
++enum _WebSound {
++    static var page: JSObject? { JSObject.global.mobileOnWebSound.object }
++}
++#endif
++
++/// The page's side of an `AVAudioEngine`.
++package final class _WebEngine {
++    #if os(WASI)
++    let object: JSObject
++    init?() {
++        guard let object = _WebSound.page?.engine?().object else { return nil }
++        self.object = object
++    }
++    static var latency: Double { _WebSound.page?.latency?().number ?? 0 }
++    func prefer(rate: Double) { _ = object.prefer?(rate) }
++    func attach(_ node: _WebNode?) { if let node { _ = object.attach?(node.object) } }
++    func detach(_ node: _WebNode?) { if let node { _ = object.detach?(node.object) } }
++    func connectToOutput(_ node: _WebNode?) { if let node { _ = node.object.connect?(object.output) } }
++    func disconnectInputs(of node: _WebNode?) { if let node { _ = object.disconnectInputs?(node.object) } }
++    func start() { _ = object.start?() }
++    func pause() { _ = object.pause?() }
++    func stop() { _ = object.stop?() }
++    func close() { _ = object.close?() }
++    #else
++    init?() { nil }
++    static var latency: Double { 0 }
++    func prefer(rate: Double) {}
++    func attach(_ node: _WebNode?) {}
++    func detach(_ node: _WebNode?) {}
++    func connectToOutput(_ node: _WebNode?) {}
++    func disconnectInputs(of node: _WebNode?) {}
++    func start() {}
++    func pause() {}
++    func stop() {}
++    func close() {}
++    #endif
++}
++
++/// The page's side of a node: a mixer, an effect, a player or a source.
++package final class _WebNode {
++    #if os(WASI)
++    let object: JSObject
++    /// Called by the page for as long as the node lives.
++    private var render: JSClosure?
++
++    init?(_ kind: String) {
++        guard let object = _WebSound.page?.node?(kind).object else { return nil }
++        self.object = object
++    }
++    func connect(to node: _WebNode?) { if let node { _ = object.connect?(node.object) } }
++    func disconnect() { _ = object.disconnect?() }
++    func setVolume(_ volume: Double) { object.volume = .number(volume) }
++    func setInputVolume(_ volume: Double) { object.inputVolume = .number(volume) }
++    func setPan(_ pan: Double) { object.pan = .number(pan) }
++    func setRate(_ rate: Double) { object.rate = .number(rate) }
++    /// The engine's clock and the node's own, in seconds. Nil while the engine is off.
++    var time: (engine: Double, own: Double)? {
++        guard let time = object.time?().object, let engine = time[0].number, let own = time[1].number else { return nil }
++        return (engine, own)
++    }
++    func play() { _ = object.play?() }
++    func pause() { _ = object.pause?() }
++    func stop() { _ = object.stop?() }
++    /// - when: seconds from now, or from the player's start.
++    func schedule(_ buffer: AVAudioPCMBuffer, inSeconds: Double?, atSeconds: Double?, loops: Bool, interrupts: Bool, done: (@Sendable () -> Void)?) {
++        nonisolated(unsafe) let object = object, buffer = buffer
++        let finished = done.map { done in JSOneshotClosure { _ in done(); return .undefined } }
++        let delay: JSValue = inSeconds.map { .number($0) } ?? .null, moment: JSValue = atSeconds.map { .number($0) } ?? .null
++        let place = object.reserve!(loops, interrupts, delay, moment, finished.map { JSValue.object($0) } ?? .null)
++        buffer._whenFilled { _ = object.fill!(place, Self.page(buffer), buffer.format.sampleRate) }
++    }
++    static func page(_ buffer: AVAudioPCMBuffer) -> JSValue {
++        let channels = JSObject.global.Array.function!.new()
++        for channel in 0..<Int(buffer.format.channelCount) { _ = channels.push!(JSTypedArray<Float>(buffer._samples(channel: channel)).jsObject) }
++        return .object(channels)
++    }
++    /// - work: gives the next frames, or nil for silence.
++    func onRender(rate: Double, _ work: @escaping (Int) -> AVAudioPCMBuffer?) {
++        let closure = JSClosure { arguments in work(Int(arguments[0].number ?? 0)).map(Self.page) ?? .null }
++        render = closure
++        object.sampleRate = .number(rate)
++        object.render = .object(closure)
++    }
++    #else
++    init?(_ kind: String) { nil }
++    func connect(to node: _WebNode?) {}
++    func disconnect() {}
++    func setVolume(_ volume: Double) {}
++    func setInputVolume(_ volume: Double) {}
++    func setPan(_ pan: Double) {}
++    func setRate(_ rate: Double) {}
++    var time: (engine: Double, own: Double)? { nil }
++    func play() {}
++    func pause() {}
++    func stop() {}
++    func schedule(_ buffer: AVAudioPCMBuffer, inSeconds: Double?, atSeconds: Double?, loops: Bool, interrupts: Bool, done: (@Sendable () -> Void)?) {}
++    func onRender(rate: Double, _ work: @escaping (Int) -> AVAudioPCMBuffer?) {}
++    #endif
++}
++
++extension AVAudioNode {
++    /// The engine's clock, while it runs.
++    public var lastRenderTime: AVAudioTime? {
++        web?.time.map { AVAudioTime(hostTime: AVAudioTime.now, sampleTime: AVAudioFramePosition($0.engine * format.sampleRate), atRate: format.sampleRate) }
++    }
++}
++
++/// What a node that feeds a mixer has.
++public protocol AVAudioMixing: AnyObject {
++    var volume: Float { get set }
++    var pan: Float { get set }
++}
++
++// MARK: - Players
++
++public struct AVAudioPlayerNodeBufferOptions: OptionSet, Sendable {
++    public let rawValue: UInt
++    public init(rawValue: UInt) { self.rawValue = rawValue }
++    public static let loops = AVAudioPlayerNodeBufferOptions(rawValue: 1)
++    public static let interrupts = AVAudioPlayerNodeBufferOptions(rawValue: 2)
++}
++public enum AVAudioPlayerNodeCompletionCallbackType: Int, Sendable { case dataConsumed, dataRendered, dataPlayedBack }
++
++/// Plays buffers one after the other, or at a time of your choice.
++public final class AVAudioPlayerNode: AVAudioNode, AVAudioMixing {
++    public var volume: Float = 1 { didSet { web?.setVolume(Double(volume)) } }
++    public var pan: Float = 0 { didSet { web?.setPan(Double(pan)) } }
++    public private(set) var isPlaying = false
++
++    public override init() {
++        super.init()
++        web = _WebNode("player")
++    }
++
++    public func play() {
++        isPlaying = true
++        web?.play()
++    }
++    public func playAudio() throws { play() }
++    public func pause() {
++        isPlaying = false
++        web?.pause()
++    }
++    /// Forgets everything it was given.
++    public func stop() {
++        isPlaying = false
++        web?.stop()
++    }
++    public override func reset() { web?.stop() }
++
++    public func scheduleBuffer(_ buffer: AVAudioPCMBuffer, at when: AVAudioTime? = nil, options: AVAudioPlayerNodeBufferOptions = [], completionHandler: (@Sendable () -> Void)? = nil) {
++        var inSeconds: Double?, atSeconds: Double?
++        if let when, when.isHostTimeValid {
++            inSeconds = AVAudioTime.seconds(forHostTime: when.hostTime) - AVAudioTime.seconds(forHostTime: AVAudioTime.now)
++        } else if let when, when.isSampleTimeValid {
++            atSeconds = Double(when.sampleTime) / when.sampleRate
++        }
++        web?.schedule(buffer, inSeconds: inSeconds, atSeconds: atSeconds, loops: options.contains(.loops), interrupts: options.contains(.interrupts), done: completionHandler)
++    }
++    public func scheduleBuffer(_ buffer: AVAudioPCMBuffer, at when: AVAudioTime? = nil, options: AVAudioPlayerNodeBufferOptions = [], completionCallbackType type: AVAudioPlayerNodeCompletionCallbackType, completionHandler: (@Sendable (AVAudioPlayerNodeCompletionCallbackType) -> Void)? = nil) {
++        var done: (@Sendable () -> Void)?
++        if let completionHandler { done = { completionHandler(type) } }
++        scheduleBuffer(buffer, at: when, options: options, completionHandler: done)
++    }
++
++    public func scheduleFile(_ file: AVAudioFile, at when: AVAudioTime?, completionHandler: (@Sendable () -> Void)? = nil) {
++        scheduleSegment(file, startingFrame: 0, frameCount: AVAudioFrameCount(file.length), at: when, completionHandler: completionHandler)
++    }
++    public func scheduleSegment(_ file: AVAudioFile, startingFrame start: AVAudioFramePosition, frameCount: AVAudioFrameCount, at when: AVAudioTime?, completionHandler: (@Sendable () -> Void)? = nil) {
++        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frameCount) else { return }
++        file.framePosition = start
++        guard (try? file.read(into: buffer)) != nil else { return }
++        scheduleBuffer(buffer, at: when, completionHandler: completionHandler)
++    }
++
++    /// The same moment, counted from this player's start. Nil while it doesn't play.
++    public func playerTime(forNodeTime nodeTime: AVAudioTime) -> AVAudioTime? {
++        guard isPlaying, let time = web?.time else { return nil }
++        let start = AVAudioFramePosition((time.engine - time.own) * nodeTime.sampleRate)
++        return AVAudioTime(hostTime: nodeTime.hostTime, sampleTime: nodeTime.sampleTime - start, atRate: nodeTime.sampleRate)
++    }
++}
++
++// MARK: - Sources
++
++public typealias AVAudioSourceNodeRenderBlock = (UnsafeMutablePointer<ObjCBool>, UnsafePointer<AudioTimeStamp>, AVAudioFrameCount, UnsafeMutablePointer<AudioBufferList>) -> Int32
++
++/// Sound the app makes itself. The page asks for it a moment ahead of time.
++public final class AVAudioSourceNode: AVAudioNode, AVAudioMixing {
++    public var volume: Float = 1 { didSet { web?.setVolume(Double(volume)) } }
++    public var pan: Float = 0 { didSet { web?.setPan(Double(pan)) } }
++
++    public convenience init(renderBlock block: @escaping AVAudioSourceNodeRenderBlock) {
++        self.init(format: AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!, renderBlock: block)
++    }
++
++    public init(format: AVAudioFormat, renderBlock block: @escaping AVAudioSourceNodeRenderBlock) {
++        super.init()
++        self.format = format
++        web = _WebNode("source")
++        var buffer: AVAudioPCMBuffer?, time = AudioTimeStamp()
++        web?.onRender(rate: format.sampleRate) { frames in
++            if Int(buffer?.frameCapacity ?? 0) < frames { buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) }
++            guard let buffer else { return nil }
++            buffer.frameLength = AVAudioFrameCount(frames)
++            var isSilence = ObjCBool(false)
++            time.mHostTime = AVAudioTime.now
++            let status = block(&isSilence, &time, AVAudioFrameCount(frames), buffer.mutableAudioBufferList)
++            time.mSampleTime += Double(frames)
++            return status == 0 && !isSilence.boolValue ? buffer : nil
++        }
++    }
++}
++
++// MARK: - Effects
++
++public class AVAudioUnit: AVAudioNode {}
++public class AVAudioUnitTimeEffect: AVAudioUnit {
++    public var bypass = false
++}
++
++/// Plays faster and higher, or slower and lower, like a tape.
++public final class AVAudioUnitVarispeed: AVAudioUnitTimeEffect {
++    public var rate: Float = 1 { didSet { update() } }
++    public override var bypass: Bool { didSet { update() } }
++    public override init() {
++        super.init()
++        web = _WebNode("effect")
++    }
++    private func update() { web?.setRate(bypass ? 1 : Double(max(0.25, min(4, rate)))) }
++}
++
++extension Notification.Name {
++    public static let AVAudioEngineConfigurationChange = Notification.Name("AVAudioEngineConfigurationChangeNotification")
++}
+diff --git a/Sources/AVFAudio/AVAudioRecorder.swift b/Sources/AVFAudio/AVAudioRecorder.swift
+index 9ddc807..c3d4108 100644
+--- a/Sources/AVFAudio/AVAudioRecorder.swift
++++ b/Sources/AVFAudio/AVAudioRecorder.swift
+@@ -64,7 +64,7 @@ public class AVAudioRecorder {
+         self.settings = settings
+         let rate = (settings[AVSampleRateKey] as? Double) ?? Double((settings[AVSampleRateKey] as? Int) ?? 44100)
+         let channels = UInt32((settings[AVNumberOfChannelsKey] as? Int) ?? 1)
+-        format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: channels)
++        format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: channels)!
+     }
+ 
+     public init(url: URL, format: AVAudioFormat) throws {
+diff --git a/Sources/Speech/Speech.swift b/Sources/Speech/Speech.swift
+index 6752920..4df6530 100644
+--- a/Sources/Speech/Speech.swift
++++ b/Sources/Speech/Speech.swift
+@@ -275,7 +275,7 @@ public class SFSpeechRecognitionRequest {
+ public final class SFSpeechAudioBufferRecognitionRequest: SFSpeechRecognitionRequest {
+     public private(set) var appendedFrames: Int = 0
+     public private(set) var audioEnded = false
+-    public var nativeAudioFormat: AVAudioFormat { AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1) }
++    public var nativeAudioFormat: AVAudioFormat { AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)! }
+     public override init() { super.init() }
+ 
+     /// Appends audio from a PCM buffer: its first channel, at the buffer's sample rate.
+diff --git a/Sources/Speech/SpeechAnalyzer.swift b/Sources/Speech/SpeechAnalyzer.swift
+index 2092594..48cff6a 100644
+--- a/Sources/Speech/SpeechAnalyzer.swift
++++ b/Sources/Speech/SpeechAnalyzer.swift
+@@ -166,9 +166,9 @@ public actor SpeechAnalyzer {
+     public static func bestAvailableAudioFormat(compatibleWith modules: [any SpeechModule], considering naturalFormat: AVAudioFormat?) async -> AVAudioFormat? {
+         guard !modules.isEmpty else { return nil }
+         if let naturalFormat, naturalFormat.commonFormat == .pcmFormatFloat32, naturalFormat.sampleRate > 0 {
+-            return AVAudioFormat(standardFormatWithSampleRate: naturalFormat.sampleRate, channels: 1)
++            return AVAudioFormat(standardFormatWithSampleRate: naturalFormat.sampleRate, channels: 1)!
+         }
+-        return AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)
++        return AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+     }
+ 
+     /// Checks that each module can run: a transcriber needs the host's recogniser.
+@@ -496,7 +496,7 @@ func _speechLocales(installed: Bool) async -> [Locale] {
+ 
+ /// The audio formats a transcriber takes: mono float samples at any rate.
+ func _transcriberFormats() -> [AVAudioFormat] {
+-    [AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1), AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)]
++    [AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!, AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!]
+ }
+ 
+ /// A transcript as a result's text: the time range it covers, when asked for.
+diff --git a/Sources/SwiftUIWebCore/API/GeometryReader.swift b/Sources/SwiftUIWebCore/API/GeometryReader.swift
+index 643200b..eae8657 100644
+--- a/Sources/SwiftUIWebCore/API/GeometryReader.swift
++++ b/Sources/SwiftUIWebCore/API/GeometryReader.swift
+@@ -48,9 +48,14 @@ public struct GeometryProxy {
+     /// The size of the container view.
+     public let size: CGSize
+ 
+-    package init(node: ViewNode, size: CGSize) {
++    /// How far the container's bounds are inside the node's: a reader that reaches under a bar
++    /// describes the part next to it, as on Apple's platforms.
++    private let inner: EdgeInsets
++
++    package init(node: ViewNode, size: CGSize, inner: EdgeInsets = EdgeInsets()) {
+         self.node = node
+-        self.size = size
++        self.size = CGSize(width: max(0, size.width - inner.leading - inner.trailing), height: max(0, size.height - inner.top - inner.bottom))
++        self.inner = inner
+     }
+ 
+     /// The safe area inset of the container view: how much of the reader's frame lies under a
+@@ -63,7 +68,10 @@ public struct GeometryProxy {
+     /// Returns the container view's bounds rectangle, converted to a defined coordinate space.
+     public func frame(in coordinateSpace: CoordinateSpace) -> CGRect {
+         let node = self.node
+-        return MainActor.assumeIsolated { node.frame(in: coordinateSpace) }
++        if case .local = coordinateSpace { return CGRect(origin: .zero, size: size) }
++        let frame = MainActor.assumeIsolated { node.frame(in: coordinateSpace) }
++        return CGRect(x: frame.minX + inner.leading, y: frame.minY + inner.top,
++                      width: max(0, frame.width - inner.leading - inner.trailing), height: max(0, frame.height - inner.top - inner.bottom))
+     }
+ 
+     /// Returns the container view's bounds rectangle, converted to a defined coordinate space.
+@@ -73,7 +81,7 @@ public struct GeometryProxy {
+ 
+     /// Returns the given coordinate space's bounds rectangle, converted to the local space.
+     public func bounds(of coordinateSpace: NamedCoordinateSpace) -> CGRect? {
+-        let node = self.node, space = coordinateSpace.coordinateSpace
++        let node = self.node, space = coordinateSpace.coordinateSpace, inner = inner
+         return MainActor.assumeIsolated {
+             guard let named = node.ancestorCoordinateSpace(space) else { return nil }
+             // Through the geometry effects between the two, as SwiftUI reads it (measured,
+@@ -83,20 +91,21 @@ public struct GeometryProxy {
+             guard mine.a * mine.d - mine.b * mine.c != 0 else { return nil }
+             let toMine = named.transformToRoot.concatenating(mine.inverted())
+             guard abs(toMine.b) < 1e-9, abs(toMine.c) < 1e-9 else { return nil }
+-            return CGRect(origin: .zero, size: named.frame.size).applying(toMine)
++            return CGRect(origin: .zero, size: named.frame.size).applying(toMine).offsetBy(dx: -inner.leading, dy: -inner.top)
+         }
+     }
+ 
+     /// This container's origin in the root's coordinates, which anchors resolve against.
+     package var _originInRoot: CGPoint {
+         let node = self.node
+-        return MainActor.assumeIsolated { node.frameInRoot.origin }
++        let origin = MainActor.assumeIsolated { node.frameInRoot.origin }
++        return CGPoint(x: origin.x + inner.leading, y: origin.y + inner.top)
+     }
+ 
+     /// What takes this container's coordinates to the root's, geometry effects included.
+     package var _transformToRoot: CGAffineTransform {
+         let node = self.node
+-        return MainActor.assumeIsolated { node.transformToRoot }
++        return MainActor.assumeIsolated { node.transformToRoot }.translatedBy(x: inner.leading, y: inner.top)
+     }
+ }
+ 
+diff --git a/Sources/SwiftUIWebCore/Runtime/PreferenceNodes.swift b/Sources/SwiftUIWebCore/Runtime/PreferenceNodes.swift
+index 62b4039..2b26477 100644
+--- a/Sources/SwiftUIWebCore/Runtime/PreferenceNodes.swift
++++ b/Sources/SwiftUIWebCore/Runtime/PreferenceNodes.swift
+@@ -133,7 +133,8 @@ package final class CoordinateSpaceNode<Content: View, Name: Hashable>:
+ package final class GeometryReaderNode<Content: View>: LayoutNode<GeometryReader<Content>> {
+     override package var readsGeometry: Bool { true }
+     /// A reader takes the whole frame under a safe-area inset and reports the inset
+-    /// (`proxy.safeAreaInsets`), placing its content in the safe part (`position/safe-area-geometry`).
++    /// (`proxy.safeAreaInsets`), placing its content in the safe part, whose size it gives
++    /// (`position/safe-area-geometry`).
+     override package var extendsIntoSafeArea: Bool { true }
+     package private(set) var child: TypedNode<Content>?
+ 
+@@ -146,7 +147,7 @@ package final class GeometryReaderNode<Content: View>: LayoutNode<GeometryReader
+     }
+ 
+     override package func layoutContents(proposal: ProposedViewSize) {
+-        let proxy = GeometryProxy(node: self, size: frame.size)
++        let proxy = GeometryProxy(node: self, size: frame.size, inner: safeAreaOverlap)
+         let content = view.content(proxy)
+         if let child {
+             child.update(view: content, environment: environment, force: true)
+diff --git a/Sources/SwiftUIWebCore/Runtime/SafeAreaNodes.swift b/Sources/SwiftUIWebCore/Runtime/SafeAreaNodes.swift
+index 19514bc..4b3e4d7 100644
+--- a/Sources/SwiftUIWebCore/Runtime/SafeAreaNodes.swift
++++ b/Sources/SwiftUIWebCore/Runtime/SafeAreaNodes.swift
+@@ -211,10 +211,20 @@ package final class IgnoresSafeAreaNode<Content: View>: UnaryLayoutModifierNode<
+     override package var paintsOutsideFrame: Bool { true }
+     override package var changesChildSize: Bool { true }
+ 
++    /// The edges ignored: none for the keyboard's region alone, which a browser's page has not
++    /// (the bars and insets around the view are the container's).
++    private var edges: Edge.Set { modifier.regions.contains(.container) ? modifier.edges : [] }
++    /// Ignoring nothing here, it hands its content's reach on, as any other wrapper.
++    override package var extendsIntoSafeArea: Bool {
++        guard edges.isEmpty else { return super.extendsIntoSafeArea }
++        let targets = targets
++        return targets.count == 1 && targets[0].extendsIntoSafeArea
++    }
++
+     /// The unsafe depth beyond each ignored edge (zero on the others).
+     private var ignored: EdgeInsets {
+         var insets = safeAreaExtension
+-        let edges = modifier.edges
++        let edges = edges
+         if !edges.contains(.top) { insets.top = 0 }
+         if !edges.contains(.bottom) { insets.bottom = 0 }
+         if !edges.contains(.leading) { insets.leading = 0 }
+@@ -236,7 +246,7 @@ package final class IgnoresSafeAreaNode<Content: View>: UnaryLayoutModifierNode<
+         // With an alignment (iOS 27) the resulting frame is the expanded bounds: the modifier
+         // takes the safe size it was offered and a fixed-size child sits in the grown frame by
+         // the alignment ("the alignment of this view inside the resulting frame").
+-        if modifier.alignment != nil {
++        if modifier.alignment != nil, !edges.isEmpty {
+             if let width = proposal.width { size.width = width }
+             if let height = proposal.height { size.height = height }
+             return size
+@@ -270,7 +280,7 @@ package final class IgnoresSafeAreaNode<Content: View>: UnaryLayoutModifierNode<
+ 
+     override package func assignSafeArea(to child: ViewNode) {
+         super.assignSafeArea(to: child)
+-        let edges = modifier.edges
++        let edges = edges
+         if edges.contains(.top) { child.safeAreaOverlap.top = 0; child.safeAreaExtension.top = 0 }
+         if edges.contains(.bottom) { child.safeAreaOverlap.bottom = 0; child.safeAreaExtension.bottom = 0 }
+         if edges.contains(.leading) { child.safeAreaOverlap.leading = 0; child.safeAreaExtension.leading = 0 }
+diff --git a/Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift b/Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift
+index 828f2c7..20a41b2 100644
+--- a/Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift
++++ b/Sources/SwiftUIWebCore/Runtime/TextFieldNodes.swift
+@@ -73,8 +73,26 @@ package final class TextFieldNode: LeafNode<_TextFieldCore>, _Interactive {
+     private func wrappedLayout(width: CGFloat) -> TextLayout? {
+         let text = displayText
+         guard isVertical, !text.isEmpty else { return nil }
+-        return runtime.layoutText([StyledRun(text, font: resolvedFont)],
+-                                  options: TextLayoutOptions(lineLimit: environment.lineLimit, minimumLines: 0), width: width)
++        var layout = runtime.layoutText([StyledRun(text, font: resolvedFont)],
++                                        options: TextLayoutOptions(lineLimit: environment.lineLimit, minimumLines: 0), width: width)
++        let alignment = environment._resolvedTextAlignment
++        if alignment > 0 {
++            for index in layout.lines.indices {
++                let end = layout.lines[index].fragments.map { $0.x + $0.width }.max() ?? 0
++                for part in layout.lines[index].fragments.indices { layout.lines[index].fragments[part].x += max(0, width - end) * alignment }
++            }
++        }
++        return layout
++    }
++
++    /// How far into `width` a field showing one line starts it (`multilineTextAlignment`); text
++    /// wider than the field starts at its edge.
++    private func alignmentShift(width: CGFloat) -> CGFloat {
++        let alignment = environment._resolvedTextAlignment, text = displayText
++        guard alignment > 0, !isVertical || text.isEmpty else { return 0 }
++        let shown = text.isEmpty ? textWidth(view.placeholder)
++            : view.isSecure ? position(of: text.utf16.count, in: text, width: width).x : textWidth(text)
++        return max(0, width - shown) * alignment
+     }
+ 
+     /// The lines a vertical field shows: its wrapped text (at least one line, at least the
+@@ -171,7 +189,8 @@ package final class TextFieldNode: LeafNode<_TextFieldCore>, _Interactive {
+         // iOS 27.2 draws a plain field's text a point below where its baseline guide puts it
+         // (ios/textfield/basic `plain`, ios/controls/disabled-inputs `plainField`).
+         let drawn = bezel == .plain && !isVertical ? PlatformMetrics.textFieldPlainDrawOffset : 0
+-        return CGRect(x: insets.leading + shift, y: textTop(height: frame.height, lines: lines) + drawn, width: width, height: height)
++        let aligned = alignmentShift(width: width)
++        return CGRect(x: insets.leading + shift + aligned, y: textTop(height: frame.height, lines: lines) + drawn, width: width - aligned, height: height)
+     }
+ 
+     override package func paintSelf(into list: inout DisplayList, context: PaintContext) {
+diff --git a/Tests/CoreRuntimeTests/SafeAreaTests.swift b/Tests/CoreRuntimeTests/SafeAreaTests.swift
+index 7369604..03ca01f 100644
+--- a/Tests/CoreRuntimeTests/SafeAreaTests.swift
++++ b/Tests/CoreRuntimeTests/SafeAreaTests.swift
+@@ -45,6 +45,30 @@ private struct InsetFlashing: View {
+         #expect(ignoring.probeFrames["none"]?.width == 1)
+     }
+ 
++    /// The reader's size and frame are its safe part's, so content made as tall as the proxy
++    /// says fits beside the bar instead of running under it.
++    @Test func geometryReadersMeasureTheSafePart() {
++        var size = CGSize.zero, local = CGRect.zero, global = CGRect.zero
++        let r = runtime(GeometryReader { proxy in
++            let _ = { size = proxy.size; local = proxy.frame(in: .local); global = proxy.frame(in: .global) }()
++            ScrollView { Color.red.frame(height: proxy.size.height)._probe("content") }
++        }
++        .safeAreaInset(edge: .bottom) { Color.blue.frame(height: 30) }
++        .safeAreaInset(edge: .top) { Color.blue.frame(height: 12) }
++        .frame(width: 100, height: 200))
++        #expect(size == CGSize(width: 100, height: 142))
++        #expect(local == CGRect(x: 0, y: 0, width: 100, height: 142))
++        #expect(global == CGRect(x: 100, y: 40, width: 100, height: 142))
++        #expect(r.probeFrames["content"] == CGRect(x: 100, y: 40, width: 100, height: 142))
++    }
++
++    /// Ignoring only the keyboard's region leaves the view clear of the bars.
++    @Test func ignoringTheKeyboardKeepsTheContainersInsets() {
++        let r = runtime(Color.green._probe("content").ignoresSafeArea(.keyboard)
++            .safeAreaInset(edge: .top) { Color.blue.frame(height: 30) }.frame(width: 100, height: 200))
++        #expect(r.probeFrames["content"] == CGRect(x: 100, y: 58, width: 100, height: 162))
++    }
++
+     @Test func insetsApplyPerListElement() {
+         let r = runtime(VStack(spacing: 0) {
+             ForEach(["a", "b", "c"], id: \.self) { Color.green.frame(height: 20)._probe($0) }
+diff --git a/Tests/CoreRuntimeTests/SpeechAnalyzerTests.swift b/Tests/CoreRuntimeTests/SpeechAnalyzerTests.swift
+index b7e2957..57c0090 100644
+--- a/Tests/CoreRuntimeTests/SpeechAnalyzerTests.swift
++++ b/Tests/CoreRuntimeTests/SpeechAnalyzerTests.swift
+@@ -231,7 +231,7 @@ extension AVAudioAndSpeechTests {
+         let transcriber = SpeechTranscriber(locale: Locale(identifier: "en_US"), preset: .progressiveTranscription)
+         #expect(transcriber.reportingOptions == [.volatileResults, .fastResults] && transcriber.attributeOptions.isEmpty)
+         #expect(await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])?.sampleRate == 16_000)
+-        let natural = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)
++        let natural = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
+         #expect(await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber], considering: natural)?.sampleRate == 44_100)
+         #expect(await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: []) == nil)
+         #expect(await !transcriber.availableCompatibleAudioFormats.isEmpty)
+diff --git a/Tests/CoreRuntimeTests/TextFieldTests.swift b/Tests/CoreRuntimeTests/TextFieldTests.swift
+index 5b163e7..05624b9 100644
+--- a/Tests/CoreRuntimeTests/TextFieldTests.swift
++++ b/Tests/CoreRuntimeTests/TextFieldTests.swift
+@@ -50,6 +50,20 @@ import SwiftUIWebHeadless
+         #expect(row.probeFrames["field"] == CGRect(x: 43.5, y: 38, width: 156.5, height: 24))
+     }
+ 
++    /// `multilineTextAlignment` places a field's text, its placeholder and the host's input.
++    @Test func textFollowsTheAlignment() {
++        func drawn(_ text: String, _ alignment: TextAlignment) -> String? {
++            runtime(TextField("Placeholder", text: .constant(text)).multilineTextAlignment(alignment))
++                .render(scale: 2).commands.map(\.description).first { $0.hasPrefix("drawText") }
++        }
++        // 188 wide inside the bezel: "Hello" is 31, the placeholder 69.5, which lands on a whole pixel.
++        #expect(drawn("Hello", .center)?.contains("at 84.5,55") == true)
++        #expect(drawn("Hello", .trailing)?.contains("at 163,55") == true)
++        #expect(drawn("", .center)?.contains("at 65.5,55") == true)
++        let field = runtime(TextField("Placeholder", text: .constant("Hello")).multilineTextAlignment(.center))
++        #expect(field.semanticsTree()[0].textInput?.textRect == CGRect(x: 84.5, y: 42, width: 109.5, height: 16))
++    }
++
+     @Test func stylesSecureAndDisabled() {
+         let plain = runtime(TextField("Placeholder", text: .constant("Hello")).textFieldStyle(.plain)._probe("field"))
+         #expect(plain.probeFrames["field"] == CGRect(x: 0, y: 42, width: 200, height: 16))
+diff --git a/Tests/FrameworkTests/CoreImageTests.swift b/Tests/FrameworkTests/CoreImageTests.swift
+index 17a002c..f6c4dcd 100644
+--- a/Tests/FrameworkTests/CoreImageTests.swift
++++ b/Tests/FrameworkTests/CoreImageTests.swift
+@@ -32,6 +32,35 @@ private func filters(_ commands: [DisplayCommand]) -> [DisplayFilter] {
+         #expect(CIImage(color: .red).composited(over: image).extent.isInfinite)
+     }
+ 
++    @Test func typedNamesDoWhatTheNamesDo() throws {
++        let source = CIImage(cgImage: bitmap(4, 2)), context = CIContext()
++        func drawn(_ filter: CIFilter) -> [DisplayCommand] { recording(filter.outputImage.flatMap { context.createCGImage($0, from: CGRect(x: 0, y: 0, width: 4, height: 2)) }) }
++        let controls = CIFilter.colorControls()
++        #expect(controls.saturation == 1 && controls.outputImage == nil)
++        controls.inputImage = source
++        controls.saturation = 0.5
++        let named = try #require(CIFilter(name: "CIColorControls", parameters: [kCIInputImageKey: source, kCIInputSaturationKey: 0.5]))
++        #expect(drawn(controls) == drawn(named))
++        let matrix = CIFilter.colorMatrix()
++        matrix.inputImage = source
++        #expect(matrix.gVector.y == 1 && matrix.gVector.x == 0 && matrix.biasVector.y == 0)
++        let over = CIFilter.screenBlendMode()
++        over.inputImage = source
++        over.backgroundImage = source
++        let copy = try #require(over.copy() as? CIFilter & CICompositeOperation)
++        #expect(!drawn(over).isEmpty && drawn(copy) == drawn(over))
++        let code = CIFilter.qrCodeGenerator()
++        #expect(code.correctionLevel == "M" && code.outputImage == nil)
++        code.message = Data("https://example.com".utf8)
++        #expect(code.outputImage?.extent == CIFilter(name: "CIQRCodeGenerator", parameters: ["inputMessage": code.message])?.outputImage?.extent)
++        // Every one of the functions names a filter there is.
++        for filter: CIFilter in [CIFilter.exposureAdjust(), .colorInvert(), .sepiaTone(), .photoEffectMono(), .photoEffectNoir(), .photoEffectTonal(), .gaussianBlur(), .sourceOverCompositing(), .multiplyCompositing(), .sourceAtopCompositing(), .multiplyBlendMode(), .overlayBlendMode(), .darkenBlendMode(), .lightenBlendMode(), .colorDodgeBlendMode(), .colorBurnBlendMode(), .softLightBlendMode(), .hardLightBlendMode(), .differenceBlendMode(), .exclusionBlendMode(), .hueBlendMode(), .saturationBlendMode(), .colorBlendMode(), .luminosityBlendMode()] {
++            filter.setValue(source, forKey: kCIInputImageKey)
++            filter.setValue(source, forKey: kCIInputBackgroundImageKey)
++            #expect(filter.outputImage != nil, "\(filter.name)")
++        }
++    }
++
+     @Test func contextFlipsToTopLeft() throws {
+         let context = CIContext(options: [.cacheIntermediates: false])
+         let made = try #require(context.createCGImage(CIImage(cgImage: bitmap(4, 2)), from: CGRect(x: 1, y: 0, width: 2, height: 2)))
