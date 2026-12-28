@@ -1,10 +1,13 @@
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, extname, join, relative, resolve } from 'node:path'
+import { home } from '../home.ts'
 import type { Report } from '../inspect.ts'
 import { run } from '../run.ts'
 import { available, shims, simulated } from '../runtime.ts'
 import { blank, importedModule } from '../swift.ts'
+import { compiled } from '../xcode/project.ts'
+import { moduleNameOf } from '../xcode/settings.ts'
 import { type DumpedSetting, type Module, settingsFromPackage, settingsFromXcode } from './package.ts'
 
 /** A module with the files it is made of, by their place in the generated package's Sources/<module>. */
@@ -12,6 +15,7 @@ export interface Source extends Module { files: Map<string, string | Uint8Array>
 
 interface Dump {
   name: string
+  defaultLocalization?: string | null
   toolsVersion: { _version: string }
   swiftLanguageVersions: string[] | null
   dependencies: Record<string, { path?: string, identity?: string }[]>[]
@@ -26,10 +30,11 @@ interface LocalPackage { folder: string, dump: Dump }
 
 /** SwiftPM's own reading of a manifest. It runs on a copy, so nothing is written into the project. */
 async function dumpPackage(folder: string, swift: string): Promise<LocalPackage> {
-  const copy = mkdtempSync(join(tmpdir(), 'mobile-on-web-'))
+  // SwiftPM answers with real paths, and a Mac's temporary folder is behind a link.
+  const copy = realpathSync(mkdtempSync(join(tmpdir(), 'mobile-on-web-')))
   try {
     for (const name of readdirSync(folder)) if (/^Package(@swift-.+)?\.swift$/.test(name)) cpSync(join(folder, name), join(copy, name))
-    const output = await run(swift, ['package', '--package-path', copy, 'dump-package'])
+    const output = await run(swift, ['package', ...home().packageOptions, '--package-path', copy, 'dump-package'])
     const dump: Dump = JSON.parse(output.slice(output.indexOf('{')))
     for (const kind of dump.dependencies) for (const one of kind.fileSystem ?? []) {
       if (one.path && !existsSync(one.path)) one.path = resolve(folder, relative(copy, one.path))
@@ -62,6 +67,8 @@ export const placeOf = (file: string, base: string) => relative(base, file).repl
 export async function modulesFor(report: Report, overrides: Map<string, string | null>, swift: string): Promise<Source[]> {
   const { base, root, target } = report
   const read = (file: string) => readFileSync(file, 'utf8')
+
+  const leftOut = new Set([...overrides].filter(([, replacement]) => replacement === null).map(([path]) => resolve(root, path)))
 
   const packages: LocalPackage[] = []
   const visit = async (folder: string) => {
@@ -97,17 +104,20 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
     for (const file of filesUnder(folder)) {
       if (within(file, found.exclude)) continue
       const isResource = within(file, found.resources.map(one => one.path))
-      const kind = extname(file)
-      if (['.c', '.m', '.mm', '.cpp'].includes(kind) && !isResource) throw new Error(`${relative(root, file)} isn’t Swift, so it can’t be built yet`)
-      if (kind === '.swift' && !isResource && (!found.sources || within(file, found.sources))) files.set(placeOf(file, base), read(file))
-      else if (isResource) files.set(placeOf(file, base), readFileSync(file))
+      if (isResource) files.set(placeOf(file, base), readFileSync(file))
+      else if (compiled.has(extname(file)) && (!found.sources || within(file, found.sources))) {
+        if (extname(file) !== '.swift' && !leftOut.has(file)) {
+          throw new Error(`${relative(root, file)} isn’t Swift, so it can’t be built yet. If the app can do without it, leave it out with null, under "overrides" in mobile-on-web.json.`)
+        }
+        files.set(placeOf(file, base), read(file))
+      }
     }
     for (const { path, rule } of found.resources) {
       resources.push(`.${'copy' in rule ? 'copy' : 'process'}(${JSON.stringify(placeOf(join(folder, path), base))})`)
     }
     const { dump } = owner
     modules.set(name, {
-      name, files, resources, imports: importsOf(files.values()),
+      name, files, resources, defaultLocalization: dump.defaultLocalization ?? undefined, imports: importsOf(files.values()),
       settings: settingsFromPackage(found.settings, Number.parseInt(dump.toolsVersion._version), dump.swiftLanguageVersions),
     })
     for (const dependency of found.dependencies) {
@@ -129,9 +139,8 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
   }
   for (const module of modules.values()) module.imports = importsOf(module.files.values())
   // These are extensions of framework types, which only the module they are compiled into can see.
-  const extras = new URL('App/', shims).pathname
-  for (const file of filesUnder(extras)) app.set(join('MobileOnWeb', basename(file)), read(file))
-  const appModule = (target.settings.PRODUCT_MODULE_NAME?.match(/^\w+$/)?.[0] ?? target.name).replace(/\W/g, '_').replace(/^(?=\d)/, '_')
+  for (const file of filesUnder(join(shims, 'App'))) app.set(join('MobileOnWeb', basename(file)), read(file))
+  const appModule = moduleNameOf(target.name, target.settings)
   if (modules.has(appModule)) throw new Error(`The app and one of its packages both have a module called ${appModule}`)
 
   const all = [...modules.values(), { name: appModule, isApp: true, files: app, resources: [], imports: importsOf(app.values()), settings: settingsFromXcode(target.settings) }]
@@ -139,7 +148,7 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
   const standIns = new Map<string, Source>()
   const addStandIn = (name: string) => {
     if (standIns.has(name) || own.has(name)) return
-    const folder = new URL(`Sources/${name}/`, shims).pathname
+    const folder = join(shims, 'Sources', name)
     const files = new Map(filesUnder(folder).map(file => [relative(folder, file), read(file)]))
     const imports = name === 'WebLibc' ? [] : importsOf(files.values())
     standIns.set(name, { name, files, imports, resources: [], settings: name === 'WebLibc' ? [] : ['.swiftLanguageMode(.v6)'] })

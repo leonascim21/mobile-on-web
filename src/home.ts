@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { patch, runtime } from './runtime.ts'
@@ -19,5 +19,11 @@ export function home() {
     sdk: join(root, 'sdks', `swift-${swift}-RELEASE_wasm.artifactbundle`),
     frameworks: join(root, 'swiftui-web', `${swiftuiWeb.commit.slice(0, 12)}-${patched}`),
     builds: process.env.MOBILE_ON_WEB_TEST_BUILDS ?? join(root, 'builds'),
+    /** For `swift package`, which otherwise keeps its downloads in a folder that all Swift projects share. */
+    packageOptions: [
+      '--cache-path', join(root, 'swiftpm/cache'), '--security-path', join(root, 'swiftpm/security'),
+      // The shared settings can say to download from a mirror, and then a build should too.
+      ...(existsSync(join(homedir(), '.swiftpm/configuration/mirrors.json')) ? [] : ['--config-path', join(root, 'swiftpm/configuration')]),
+    ],
   }
 }

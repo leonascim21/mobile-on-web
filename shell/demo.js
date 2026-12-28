@@ -51,45 +51,106 @@ export function demoStorage(real, prefix, launch) {
   }
 }
 
+/** An address as written, and as a browser writes it: with a `/` after the host, small letters in it, and no spaces. */
+const spellings = address => { try { return [address, new URL(address).href] } catch { return [address] } }
+
 /** The saved answer for a request. `*` in its address stands for anything; without a `?` the query doesn't matter. */
 export function answerFor(requests, url, method) {
-  return requests.find(one => {
-    if (one.method.toUpperCase() !== method.toUpperCase()) return false
-    const pattern = one.url.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')
-    return new RegExp(`^${pattern}$`).test(one.url.includes('?') ? url : url.split('?')[0])
-  })
+  return requests.find(one => one.method.toUpperCase() === method.toUpperCase() && spellings(one.url).some(address => {
+    const pattern = address.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')
+    return new RegExp(`^${pattern}$`).test(address.includes('?') ? url : url.split('?')[0])
+  }))
 }
 
-/** `fetch` that only reaches this site. Everything else gets a saved answer or fails like a lost connection. */
-export function demoFetch(real, requests, origin, base) {
-  return async (input, options = {}) => {
-    const url = new URL(typeof input === 'string' ? input : input.url ?? input, base)
-    if (url.origin === origin || url.protocol === 'data:' || url.protocol === 'blob:') return real(input, options)
-    const method = options.method ?? input.method ?? 'GET'
+/** What an address leads to: one of the demo's own files, a saved answer, or nothing. */
+function lookUp(requests, base, version) {
+  // Only this folder. The rest of the site can be the app's live server, with the visitor signed in.
+  const files = new URL('app/', base).href
+  // With the build's version, so that a browser doesn't show a file it kept from another build.
+  const own = url => {
+    if (version && !url.search) url.search = `?v=${version}`
+    return { url: url.href }
+  }
+  return (address, method = 'GET') => {
+    if (/^(?:data|blob):/i.test(address)) return { url: address }
+    const url = new URL(address, base)
+    if (url.href.startsWith(files)) return own(url)
     const answer = answerFor(requests, url.href, method)
-    if (!answer) {
-      console.warn(`[demo] No saved answer for ${method} ${url.href}`)
-      throw new TypeError('This demo has no internet connection')
-    }
-    const file = await real(new URL(answer.file, base).href)
+    if (answer) return { ...own(new URL(answer.file, base)), answer, outside: url.href }
+    console.warn(`[demo] No saved answer for ${method} ${url.href}`)
+    return { outside: url.href }
+  }
+}
+
+/** `fetch` that only reaches the demo's own files. Everything else gets a saved answer or fails like a lost connection. */
+export function demoFetch(real, requests, base, version) {
+  const find = lookUp(requests, base, version)
+  return async (input, options = {}) => {
+    const isRequest = typeof input === 'object' && 'url' in input
+    const { outside, answer, url } = find(isRequest ? input.url : input, options.method ?? input.method)
+    if (!outside) return real(isRequest ? input : url, options)
+    if (!answer) throw new TypeError('This demo has no internet connection')
+    const file = await real(url)
     const empty = [204, 205, 304].includes(answer.status)
     const response = new Response(empty ? null : await file.arrayBuffer(), {
       status: answer.status, headers: { 'content-type': file.headers.get('content-type') ?? 'application/octet-stream' },
     })
-    Object.defineProperty(response, 'url', { value: url.href })
+    Object.defineProperty(response, 'url', { value: outside })
     return response
   }
 }
 
-/** Puts it all in place. `?args=-screen%20home` in the address wins over the demo's own arguments. */
-export function install({ launch, requests }) {
+/** The same for pictures, sounds, videos and web pages, which an app loads by giving an element its address. */
+export function demoSources(prototype, requests, base, version) {
+  const find = lookUp(requests, base, version)
+  const { get, set } = Object.getOwnPropertyDescriptor(prototype, 'src')
+  Object.defineProperty(prototype, 'src', {
+    configurable: true, enumerable: true, get,
+    set(address) {
+      try { address = address && (find(address).url ?? 'data:,') } catch { /* Not an address, which the element says itself. */ }
+      set.call(this, address)
+    },
+  })
+}
+
+/** A browser refuses to play before the visitor has touched the page, which a phone doesn't: what was refused starts at the first touch. Gives back what silences it all for good. */
+export function demoPlayback(prototype, page) {
+  const { play, pause } = prototype, waiting = new Set(), playing = new Set()
+  let isOver = false
+  // Also comes at the end of a sound. By then it can be playing again.
+  const paused = ({ target }) => { if (target.paused) playing.delete(target) }
+  prototype.play = function () {
+    if (isOver) return Promise.resolve()
+    waiting.add(this)
+    this.addEventListener('pause', paused)
+    return play.call(this).then(() => { waiting.delete(this); playing.add(this) }, error => {
+      if (error.name === 'NotAllowedError') return
+      waiting.delete(this)
+      throw error
+    })
+  }
+  prototype.pause = function () { waiting.delete(this); pause.call(this) }
+  for (const event of ['pointerup', 'touchend', 'keydown']) page.addEventListener(event, () => { for (const one of waiting) one.play() }, { capture: true, passive: true })
+  return () => {
+    isOver = true
+    // They aren't in the page, so this is the only list of them.
+    for (const one of [...waiting, ...playing]) one.pause()
+  }
+}
+
+/** Puts it all in place, and gives back the arguments and what silences the app. `?args=-screen%20home` in the address wins over the demo's own arguments. */
+export function install({ launch, requests, version }) {
   const asked = new URLSearchParams(location.search).get('args')
   const words = asked === null ? launch : asked.split(/\s+/).filter(Boolean)
   let real = null
   try { real = window.localStorage; real.getItem('') } catch { real = null }
   const storage = demoStorage(real, `${location.pathname.replace(/[^/]*$/, '')}:`, words)
   Object.defineProperty(window, 'localStorage', { value: storage, configurable: true })
-  window.fetch = demoFetch(window.fetch.bind(window), requests, location.origin, document.baseURI)
+  window.fetch = demoFetch(window.fetch.bind(window), requests, document.baseURI, version)
+  for (const { prototype } of [HTMLImageElement, HTMLMediaElement, HTMLIFrameElement]) demoSources(prototype, requests, document.baseURI, version)
+  // `new Audio(address)` doesn't pass through the element's own `src`.
+  window.Audio = class extends Audio { constructor(address) { super(); if (address !== undefined) this.src = address } }
+  const silence = demoPlayback(HTMLMediaElement.prototype, window)
   window.WebSocket = undefined
-  return words
+  return { args: words, silence }
 }

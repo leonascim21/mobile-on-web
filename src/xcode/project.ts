@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, dirname, extname, join, normalize, relative, sep } from 'node:path'
+import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path'
 import { type Dict, parsePbxproj, type Value } from './pbxproj.ts'
+import { everySetting, expand, moduleNameOf, readXcconfig, type Setting, withSettings } from './settings.ts'
 
 export interface AppTarget {
   name: string
@@ -9,9 +10,15 @@ export interface AppTarget {
   resources: string[]
   /** Package products the target links. */
   products: string[]
+  /** Those of them that come from a package on the web. */
+  webProducts: string[]
   localPackages: string[]
   remotePackages: string[]
   settings: Record<string, string>
+  /** The Info.plist the project names, if it does. */
+  infoFile?: string
+  /** Modules that other targets of the project make: its frameworks and libraries. */
+  otherModules: string[]
 }
 
 const text = (value: Value | undefined): string | undefined => (typeof value === 'string' ? value : undefined)
@@ -21,9 +28,12 @@ const dict = (value: Value | undefined): Dict =>
   value && typeof value === 'object' && !Array.isArray(value) ? value : {}
 
 /** Folders Xcode treats as one file. */
-const bundles = new Set(['.xcassets', '.xcdatamodeld', '.bundle', '.scnassets', '.lproj', '.icon'])
-const compiled = new Set(['.swift', '.m', '.mm', '.c', '.cpp', '.metal'])
-const ignored = new Set(['.h', '.plist', '.entitlements', '.xcconfig', '.md'])
+const bundles = new Set(['.xcassets', '.xcdatamodeld', '.xcdatamodel', '.bundle', '.scnassets', '.lproj', '.icon'])
+export const compiled = new Set(['.swift', '.m', '.mm', '.c', '.cpp', '.metal'])
+const ignored = new Set(['.h', '.entitlements', '.xcconfig'])
+
+/** Whether a platform filter, as Xcode's build phases have them, lets something into the iPhone app. */
+const isForPhone = (filter: Value | undefined): boolean => !filter?.length || filter === 'ios' || list(filter).includes('ios')
 
 function filesUnder(path: string): string[] {
   if (!existsSync(path)) return []
@@ -51,13 +61,24 @@ export function readAppTargets(xcodeproj: string, configuration = 'Debug'): AppT
   }
   place(text(main.mainGroup) ?? '', join(root, text(main.projectDirPath) ?? ''))
 
-  const settingsOf = (configurationList: Value | undefined): Record<string, string> => {
+  const settingsOf = (configurationList: Value | undefined, before: Record<string, string>): Record<string, string> => {
     const all = list(object(configurationList).buildConfigurations).map(object)
-    const chosen = all.find(item => item.name === configuration) ?? all[0]
-    return Object.fromEntries(Object.entries(dict(chosen?.buildSettings))
-      .map(([key, value]) => [key, Array.isArray(value) ? list(value).join(' ') : text(value) ?? '']))
+    const chosen = all.find(item => item.name === configuration) ?? all[0] ?? {}
+    // An .xcconfig file is in the project itself, or somewhere in a folder that is.
+    const anchor = paths.get(text(chosen.baseConfigurationReferenceAnchor) ?? '')
+    const file = anchor ? join(anchor, text(chosen.baseConfigurationReferenceRelativePath) ?? '') : paths.get(text(chosen.baseConfigurationReference) ?? '')
+    const own = Object.entries(dict(chosen.buildSettings))
+      .map(([key, value]): Setting => [key, Array.isArray(value) ? list(value).join(' ') : text(value) ?? ''])
+      // One with a condition wins over the one without.
+      .sort(([a], [b]) => Number(a.includes('[')) - Number(b.includes('[')))
+    return withSettings(before, [...file ? readXcconfig(file) : [], ...own], text(chosen.name) ?? configuration)
   }
-  const shared = settingsOf(main.buildConfigurationList)
+  // Xcode takes these two from the project itself.
+  const shared = settingsOf(main.buildConfigurationList, { PROJECT_NAME: basename(xcodeproj, '.xcodeproj'), DEVELOPMENT_LANGUAGE: text(main.developmentRegion) ?? 'en' })
+  const targetSettings = (target: Dict): Record<string, string> => {
+    const settings = settingsOf(target.buildConfigurationList, shared), all = everySetting(text(target.name) ?? '', settings)
+    return Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, expand(value, all)]))
+  }
 
   const synchronized = Object.entries(objects)
     .filter(([, item]) => dict(item).isa === 'PBXFileSystemSynchronizedRootGroup').map(([id]) => id)
@@ -75,23 +96,31 @@ export function readAppTargets(xcodeproj: string, configuration = 'Debug'): AppT
   const remotePackages = references.filter(item => item.isa === 'XCRemoteSwiftPackageReference')
     .map(item => text(item.repositoryURL) ?? '').sort()
 
+  const otherModules = list(main.targets).map(object)
+    .filter(target => /^com\.apple\.product-type\.(?:framework|library)\b/.test(text(target.productType) ?? ''))
+    .map(target => moduleNameOf(text(target.name) ?? '', targetSettings(target)))
+
   return list(main.targets).flatMap(id => {
     const target = object(id)
     if (target.productType !== 'com.apple.product-type.application') return []
-    const settings = { ...shared, ...settingsOf(target.buildConfigurationList) }
+    const name = text(target.name) ?? '', settings = targetSettings(target)
     const platforms = settings.SUPPORTED_PLATFORMS ?? settings.SDKROOT ?? 'iphoneos'
     if (!/iphone|auto/.test(platforms)) return []
+
+    const infoFile = settings.INFOPLIST_FILE && relative(root, resolve(root, expand(settings.INFOPLIST_FILE, { SRCROOT: root, PROJECT_DIR: root })))
 
     const files = new Set<string>()
     for (const phase of list(target.buildPhases).map(object)) {
       if (phase.isa !== 'PBXSourcesBuildPhase' && phase.isa !== 'PBXResourcesBuildPhase') continue
       for (const entry of list(phase.files).map(object)) {
+        if (!isForPhone(entry.platformFilter) || !isForPhone(entry.platformFilters)) continue
         const reference = text(entry.fileRef) ?? ''
-        // A localized file is a group with one child per language.
-        const children = list(object(reference).children)
-        for (const one of children.length ? children : [reference]) {
+        // A localized file is a group with one child per language. A data model is a group too, with its versions.
+        for (const one of object(reference).isa === 'PBXVariantGroup' ? list(object(reference).children) : [reference]) {
           const path = paths.get(one)
-          if (path) filesUnder(path).forEach(file => files.add(file))
+          // A folder reference is in the app as the folder it is, and nothing in it is compiled.
+          if (path && object(one).lastKnownFileType === 'folder' && existsSync(path)) files.add(path)
+          else if (path) filesUnder(path).forEach(file => files.add(file))
         }
       }
     }
@@ -99,22 +128,29 @@ export function readAppTargets(xcodeproj: string, configuration = 'Debug'): AppT
     for (const group of synchronized) {
       const folder = paths.get(group)
       if (!folder) continue
-      const exceptions = list(object(group).exceptions).map(object)
+      const sets = list(object(group).exceptions).map(object)
         .filter(item => item.isa === 'PBXFileSystemSynchronizedBuildFileExceptionSet' && item.target === id)
-        .flatMap(item => list(item.membershipExceptions)).map(path => join(folder, path))
-      const isException = (file: string) => exceptions.some(path => file === path || file.startsWith(path + sep))
+      const isIn = (file: string, paths: string[]) => paths.some(path => file === path || file.startsWith(path + sep))
+      const exceptions = sets.flatMap(item => list(item.membershipExceptions)).map(path => join(folder, path))
+      const elsewhere = sets.flatMap(item => Object.entries(dict(item.platformFiltersByRelativePath)))
+        .filter(([, filter]) => !isForPhone(filter)).map(([path]) => join(folder, path))
       // For the folder's own targets the exceptions are left out, for any other target they are what is added.
       const isMember = owned.includes(group)
-      for (const file of filesUnder(folder)) if (isException(file) !== isMember) files.add(file)
+      const whole = list(object(group).explicitFolders).map(path => join(folder, path))
+      for (const file of filesUnder(folder)) {
+        if (isIn(file, exceptions) !== isMember && !isIn(file, elsewhere)) files.add(whole.find(path => file.startsWith(path + sep)) ?? file)
+      }
     }
 
     const all = [...files].map(file => relative(root, file)).sort()
+    const products = list(target.packageProductDependencies).map(object)
+    const namesOf = (items: Dict[]) => items.map(item => text(item.productName) ?? '').sort()
     return [{
-      name: text(target.name) ?? '',
+      name,
       sources: all.filter(file => compiled.has(extname(file))),
-      resources: all.filter(file => !compiled.has(extname(file)) && !ignored.has(extname(file))),
-      products: list(target.packageProductDependencies).map(item => text(object(item).productName) ?? '').sort(),
-      localPackages, remotePackages, settings,
+      resources: all.filter(file => !compiled.has(extname(file)) && !ignored.has(extname(file)) && file !== infoFile && basename(file) !== 'Info.plist'),
+      products: namesOf(products), webProducts: namesOf(products.filter(item => object(item.package).isa === 'XCRemoteSwiftPackageReference')),
+      localPackages, remotePackages, settings, otherModules, ...(infoFile ? { infoFile } : {}),
     }]
   })
 }

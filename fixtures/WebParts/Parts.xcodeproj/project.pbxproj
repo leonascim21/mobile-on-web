@@ -1,0 +1,24 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	objectVersion = 77;
+	objects = {
+		B00000000000000000000001 /* Project object */ = {isa = PBXProject; buildConfigurationList = B00000000000000000000010; mainGroup = B00000000000000000000002; targets = (B00000000000000000000003 /* Parts */); };
+		B00000000000000000000002 = {isa = PBXGroup; children = (B00000000000000000000005, B00000000000000000000006); sourceTree = "<group>"; };
+		B00000000000000000000003 /* Parts */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B00000000000000000000010;
+			buildPhases = (B00000000000000000000004 /* Resources */);
+			fileSystemSynchronizedGroups = (B00000000000000000000005 /* Parts */);
+			name = Parts;
+			productType = "com.apple.product-type.application";
+		};
+		B00000000000000000000004 /* Resources */ = {isa = PBXResourcesBuildPhase; files = (B00000000000000000000007 /* Page in Resources */); };
+		B00000000000000000000005 /* Parts */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Parts; sourceTree = "<group>"; };
+		B00000000000000000000006 /* Page */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Page; sourceTree = "<group>"; };
+		B00000000000000000000007 /* Page in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000006 /* Page */; };
+		B00000000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000011); };
+		B00000000000000000000011 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {MARKETING_VERSION = 1.2; PRODUCT_BUNDLE_IDENTIFIER = com.example.parts; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Debug; };
+	};
+	rootObject = B00000000000000000000001 /* Project object */;
+}

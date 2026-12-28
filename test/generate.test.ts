@@ -1,6 +1,7 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { expect, test } from 'vitest'
 import { sync } from '../src/build.ts'
 import { explain, problemsIn } from '../src/diagnostics.ts'
@@ -8,6 +9,7 @@ import { bringCoreText } from '../src/generate/modules.ts'
 import { importsOf, placeOf } from '../src/generate/modules.ts'
 import { manifest, settingsFromPackage, settingsFromXcode, traitsFor } from '../src/generate/package.ts'
 import { asOnPhone } from '../src/generate/source.ts'
+import { inspect } from '../src/inspect.ts'
 
 test('compiles the code an iPhone would', () => {
   const same = (source: string) => expect(asOnPhone(source)).toBe(source)
@@ -18,6 +20,9 @@ test('compiles the code an iPhone would', () => {
   expect(asOnPhone('let f = Darwin.open(path) // Darwin.open')).toBe('let f = WASILibc.open(path) // Darwin.open')
   expect(asOnPhone('@preconcurrency import CoreImage.CIFilterBuiltins\nimport struct CoreGraphics.CGRect // import A.B')).toBe('@preconcurrency import CoreImage\nimport struct CoreGraphics.CGRect // import A.B')
   expect(asOnPhone('let e = FoundationEssentials.URL("FoundationEssentials.URL")')).toBe('let e = Foundation.URL("FoundationEssentials.URL")')
+  expect(asOnPhone('Double(s >> 11) / Double(1 << 53), UInt64( 3 << 31 )')).toBe('Double(s >> 11) / Double(Int64(1) << 53), UInt64( Int64(3) << 31 )')
+  expect(asOnPhone('Double((1 << 53) - 1)')).toBe('Double((Int64(1) << 53) - 1)')
+  same('Double(1 << 30) + f(1 << 40) // Double(1 << 53)')
   same('#if os(WASI)')
   same('let text = """\n#if os(iOS)\n"""')
   same('if #available(iOS 26, *) { os(iOS) }')
@@ -43,6 +48,15 @@ extension Outer.Hands { func b() { add(Selector("pan:with:", Outer.Hands.pan(_:w
   for (const source of ['@objc protocol A { @objc optional func b() }', 'let a = #selector(getter: B.c)', '#keyPath(A.b)']) expect(asOnPhone(source)).toBe(source)
 })
 
+test('works from a folder with a space in its name', async () => {
+  const root = new URL('..', import.meta.url).pathname, folder = join(mkdtempSync(join(tmpdir(), 'mobile-on-web-')), 'my tools')
+  for (const name of ['src', 'shims', 'patches', 'runtime.lock.json', 'package.json']) cpSync(join(root, name), join(folder, name), { recursive: true })
+  const { modulesFor } = await import(/* @vite-ignore */ pathToFileURL(join(folder, 'src/generate/modules.ts')).href)
+  const modules = await modulesFor(inspect(join(root, 'fixtures/WebParts')), new Map(), 'not needed')
+  expect(modules.map((module: { name: string }) => module.name)).toEqual(['WebLibc', 'Parts'])
+  rmSync(join(folder, '..'), { recursive: true })
+})
+
 test('reads imports, and not from comments or texts', () => {
   expect(importsOf(['// import A\nimport B\n@testable import C', 'let x = "\nimport D"\n', new Uint8Array()])).toEqual(['B', 'C', 'D'])
   expect(importsOf(['let x = """\nimport A\n"""\npublic import struct E.F'])).toEqual(['E'])
@@ -62,6 +76,8 @@ test('carries over Xcode’s Swift settings', () => {
     '.enableUpcomingFeature("ExistentialAny")', '.defaultIsolation(MainActor.self)', '.define("DEBUG")',
   ])
   expect(settingsFromXcode({})).toEqual(['.swiftLanguageMode(.v5)'])
+  expect(settingsFromXcode({ SWIFT_ACTIVE_COMPILATION_CONDITIONS: 'DEBUG', OTHER_SWIFT_FLAGS: '-D DEMO "-DTWO" -DDEBUG -Xcc -DFOR_C -Xfrontend -Done-more' }).slice(1))
+    .toEqual(['.define("DEBUG")', '.define("DEMO")', '.define("TWO")'])
 })
 
 test('carries over a package’s own settings for a debug iOS build', () => {
@@ -82,6 +98,9 @@ test('writes a package that links what the code imports', () => {
   expect(text).toContain('.package(name: "SwiftUIWeb", path: "/web", traits: ["CoreData"])')
   expect(text).toContain('.package(name: "UIKitWeb", path: "/web/Packages/UIKitWeb"),')
   expect(text).toContain('exact: "1.2.3"')
+  // SwiftPM refuses translated resources without it.
+  expect(text).toContain('name: "Demo",\n    defaultLocalization: "en",')
+  expect(manifest([{ ...module, name: 'App', isApp: true, imports: [], defaultLocalization: 'de' }], { frameworks: '/web', enabled: [], javaScriptKit: '1' })).toContain('defaultLocalization: "de"')
   const app = text.slice(text.indexOf('.executableTarget('))
   expect(app).toContain('.product(name: "Charts", package: "SwiftUIWeb")')
   expect(app).toContain('"Kit"')

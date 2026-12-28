@@ -1,4 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 export interface Download { url: string, sha256: string }
 
@@ -16,8 +18,8 @@ export const runtime: RuntimeLock = JSON.parse(readFileSync(new URL('../runtime.
 /** Modules that come with the Swift compiler. */
 const standard = ['Swift', 'Observation', 'Synchronization', 'RegexBuilder', '_Concurrency', '_StringProcessing']
 /** Our own Swift files: stand-ins for frameworks a browser can't have. */
-export const shims = new URL('../shims/', import.meta.url)
-export const simulated = new Set(readdirSync(new URL('Sources/', shims)).filter(name => name !== 'WebLibc'))
+export const shims = fileURLToPath(new URL('../shims', import.meta.url))
+export const simulated = new Set(readdirSync(join(shims, 'Sources')).filter(name => name !== 'WebLibc'))
 export const available = new Set([...standard, ...Object.values(runtime.modules).flat(), ...simulated])
 
 /** What we add to swiftui-web. */

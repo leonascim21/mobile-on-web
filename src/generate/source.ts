@@ -25,7 +25,9 @@ export function asOnPhone(original: string): string {
       ? [[/\bFoundation(?:Essentials|Internationalization)\b/g, 'Foundation'], [/(?<=\bimport\s+\w+)\.[\w.]+/g, '']]
       : [[/\bFoundation(?:Essentials|Internationalization)\.(?=[A-Za-z_])/g, 'Foundation.'],
         // The C library's name, as in `Darwin.open(…)`.
-        [/(?<![.\w])Darwin\.(?=[a-z_])/g, 'WASILibc.']])
+        [/(?<![.\w])Darwin\.(?=[a-z_])/g, 'WASILibc.'],
+        // `Double(1 << 53)` counts in `Int`, which has 32 bits in a browser: it would quietly be zero.
+        [/(?<=\b(?:Double|Float|CGFloat|TimeInterval|U?Int64)\(\s*(?:\(\s*)?)\d+(?=\s*<<\s*(?:3[1-9]|[45]\d|6[0-3])\s*(?:\)\s*)?(?:[-+]\s*\d+\s*)?\))/g, 'Int64($&)']])
   }).join('\n')
 }
 
@@ -76,6 +78,6 @@ function typeAround(code: string, at: number): string | undefined {
 /** Replaces in a line only what is code. */
 function replaceCode(line: string, code: string, rules: [RegExp, string][]): string {
   const changes = rules.flatMap(([pattern, text]) => [...code.matchAll(pattern)].map(match => ({ at: match.index, length: match[0].length, text })))
-  for (const { at, length, text } of changes.sort((a, b) => b.at - a.at)) line = line.slice(0, at) + text + line.slice(at + length)
+  for (const { at, length, text } of changes.sort((a, b) => b.at - a.at)) line = line.slice(0, at) + text.replace('$&', line.slice(at, at + length)) + line.slice(at + length)
   return line
 }

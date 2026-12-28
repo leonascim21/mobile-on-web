@@ -1,9 +1,30 @@
 {
   "name": "mobile-on-web",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
-  "description": "Turn an iOS project into a demo that runs in the browser",
+  "description": "Turn a native iOS project into a demo that runs in the browser, by compiling its own Swift to WebAssembly",
+  "keywords": [
+    "ios",
+    "swift",
+    "swiftui",
+    "uikit",
+    "webassembly",
+    "wasm",
+    "demo",
+    "portfolio",
+    "xcode",
+    "cli"
+  ],
+  "homepage": "https://github.com/leonascim21/mobile-on-web#readme",
+  "bugs": {
+    "url": "https://github.com/leonascim21/mobile-on-web/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leonascim21/mobile-on-web.git"
+  },
   "license": "MIT",
+  "author": "Leonardo Do Nascimento",
   "type": "module",
   "bin": {
     "mobile-on-web": "dist/cli.js"
@@ -13,24 +34,28 @@
     "runtime.lock.json",
     "patches",
     "shims",
-    "shell"
+    "shell",
+    "!shell/*.d.ts",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:build": "vitest run --config vitest.slow.config.ts"
+    "test:build": "vitest run --config vitest.slow.config.ts",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@bjorn3/browser_wasi_shim": "0.4.1",
+    "binaryen": "134.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
-  },
-  "dependencies": {
-    "@bjorn3/browser_wasi_shim": "0.4.1",
-    "binaryen": "134.0.0"
   }
 }
