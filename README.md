@@ -21,7 +21,7 @@ npx mobile-on-web preview ./MyApp    # opens it at http://127.0.0.1:8080
 
 `inspect` takes a moment and compiles nothing. It compares framework names only, so a build can still find something missing.
 
-A full build takes a while. For the open-source app Gosma (99 Swift files) it took about 16 minutes on 4 cores, and the app came to 22 MB of WebAssembly before compression, about 6.4 MB with Brotli. Use `--fast` while you are trying things out. It skips the optimizer, so the files are several times bigger. Don't publish a fast build.
+A full build takes a while. For the open-source app Gosma (99 Swift files) it took 10 to 16 minutes on 4 cores, and the app came to 22 MB of WebAssembly before compression, about 6.5 MB with Brotli. Use `--fast` while you are trying things out. It skips the optimizer, so the files are several times bigger. Don't publish a fast build.
 
 ## What you get
 
