@@ -1,7 +1,6 @@
 {
   "name": "mobile-on-web",
   "version": "0.1.0",
-  "private": true,
   "description": "Turn a native iOS project into a demo that runs in the browser, by compiling its own Swift to WebAssembly",
   "keywords": [
     "ios",
