@@ -184,6 +184,10 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 - Icons come from [Lucide](https://lucide.dev) and are similar to SF Symbols, not the same. Apple's fonts can't be shipped either, so text uses the visitor's system font. Apple's font files in a project are left out.
 - PDF images in asset catalogs only work when you build on macOS. On Linux they are left out, and `REPORT.md` names them. PNG, JPEG and SVG work on both.
 
+**Sheets**
+
+- Sheets can be dragged to another size or away, but they open and close without the slide, and a tap beside one doesn't close it.
+
 **What a browser can't do**
 
 - There is no vibration, and no widgets, notifications or work in the background.
