@@ -1,10 +1,11 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
+import { home } from '../src/home.ts'
 import { runtime } from '../src/runtime.ts'
-import { download, platformKey } from '../src/setup.ts'
+import { download, platformKey, removeOldFrameworks } from '../src/setup.ts'
 
 test('picks the compiler for this computer', () => {
   expect(platformKey('darwin', 'arm64')).toBe('macos')
@@ -17,6 +18,21 @@ test('picks the compiler for this computer', () => {
 test('every compiler it can pick is pinned', () => {
   const keys = ['ubuntu24.04', 'ubuntu22.04', 'debian12'].flatMap(name => [`${name}-x64`, `${name}-arm64`])
   for (const key of [...keys, 'macos']) expect(runtime.toolchains[key]?.sha256, key).toMatch(/^[0-9a-f]{64}$/)
+})
+
+test('removes only the older frameworks that setup installed', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'mobile-on-web-'))
+  vi.stubEnv('MOBILE_ON_WEB_HOME', folder)
+  expect(await removeOldFrameworks()).toBe(0)
+  const current = basename(home().frameworks), commit = current.slice(0, 12)
+  const kept = [current, 'notes', `${commit}-0000000`, `${commit}-00000002`]
+  for (const name of [...kept, `${commit}-00000001`]) mkdirSync(join(folder, 'swiftui-web', name, '.git'), { recursive: true })
+  for (const name of [current, 'notes', `${commit}-00000001`]) writeFileSync(join(folder, 'swiftui-web', name, '.git/HEAD'), `${commit}0000\n`)
+  writeFileSync(join(folder, `swiftui-web/${commit}-00000002/.git/HEAD`), 'ref: refs/heads/mine\n')
+  expect(await removeOldFrameworks()).toBe(1)
+  expect(readdirSync(join(folder, 'swiftui-web'))).toEqual(kept.sort())
+  vi.unstubAllEnvs()
+  rmSync(folder, { recursive: true })
 })
 
 test('refuses and deletes a download that isn’t the pinned one', async () => {

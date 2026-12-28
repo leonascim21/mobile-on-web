@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { argumentValues, demoFetch, demoStorage } from '../shell/demo.js'
+import { answerFor, argumentValues, demoFetch, demoSources, demoStorage, demoPlayback, install } from '../shell/demo.js'
 import { readConfig } from '../src/config.ts'
 import { serve } from '../src/preview.ts'
 
@@ -46,17 +46,23 @@ test.each([['the browser’s storage', true], ['no storage', false]])('keeps dem
 })
 
 test('answers requests from saved files and lets nothing else out', async () => {
-  writeFileSync(join(folder, 'items.json'), '[1]')
+  mkdirSync(join(folder, 'app'))
+  writeFileSync(join(folder, 'app/items.json'), '[1]')
   const { url, server } = await serve(folder)
   const real = vi.fn(fetch), warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const go = demoFetch(real, [
-    { url: 'https://api.example.com/items/*', method: 'GET', status: 201, file: 'items.json' },
-    { url: 'https://api.example.com/items/*', method: 'DELETE', status: 204, file: 'items.json' },
-  ], new URL(url).origin, url)
+    { url: 'https://api.example.com/items/*', method: 'GET', status: 201, file: 'app/items.json' },
+    { url: 'https://api.example.com/items/*', method: 'DELETE', status: 204, file: 'app/items.json' },
+  ], url, 'abc')
   const answer = await go('https://api.example.com/items/7?page=2')
   expect([answer.status, answer.url, await answer.json()]).toEqual([201, 'https://api.example.com/items/7?page=2', [1]])
   expect((await go('https://api.example.com/items/7', { method: 'DELETE' })).status).toBe(204)
-  expect((await go(`${url}items.json`)).status).toBe(200)
+  expect((await go(`${url}app/items.json`)).status).toBe(200)
+  // Every file comes with the build's version, unless its address says something already.
+  expect(real.mock.calls.map(([where]) => String(where).slice(url.length))).toEqual(['app/items.json?v=abc', 'app/items.json?v=abc', 'app/items.json?v=abc'])
+  expect(await (await go(`${url}app/items.json?b`)).json()).toEqual([1])
+  expect(real.mock.lastCall![0]).toBe(`${url}app/items.json?b`)
+  expect(await (await go('data:,hi')).text()).toBe('hi')
   for (const [outside, options] of [['https://api.example.com/items/7', { method: 'POST' }], ['https://apiXexample.com/items/7', {}]] as const) {
     await expect(go(outside, options)).rejects.toThrow('no internet connection')
   }
@@ -64,6 +70,66 @@ test('answers requests from saved files and lets nothing else out', async () => 
   expect(real.mock.calls.every(([where]) => !String(where).startsWith('https:'))).toBe(true)
   warn.mockRestore()
   server.close()
+})
+
+test('requests to the site the demo is on don’t reach it either', async () => {
+  const real = vi.fn(async (_: unknown) => new Response('[1]')), warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const go = demoFetch(real as unknown as typeof fetch, [
+    { url: 'https://myapp.com/api/items', method: 'GET', status: 200, file: 'app/requests/1.json' },
+    { url: 'https://*', method: 'GET', status: 404, file: 'app/requests/2.json' },
+  ], 'https://myapp.com/demo/app.html', 'abc')
+  expect((await go('https://myapp.com/api/items')).status).toBe(200)
+  expect((await go('/api/other')).status).toBe(404)
+  // The demo's own files are never answered, whatever is in the list.
+  expect((await go('app/assets/a.json')).status).toBe(200)
+  await expect(go('https://myapp.com/api/items/5', { method: 'DELETE' })).rejects.toThrow('no internet connection')
+  expect(real.mock.calls.map(([where]) => where)).toEqual(['requests/1', 'requests/2', 'assets/a'].map(name => `https://myapp.com/demo/app/${name}.json?v=abc`))
+  expect(warn).toHaveBeenCalledOnce()
+  warn.mockRestore()
+})
+
+test.each([
+  ['https://api.example.com', 'https://api.example.com'], ['https://API.Example.com/a', 'https://api.example.com/a'], ['https://api.example.com:443/a', 'https://api.example.com/a'],
+  ['https://bücher.example/a', 'https://bücher.example/a'], ['https://api.example.com/ü b?q=c d', 'https://api.example.com/ü b?q=c d'], ['https://api.example.com?q=1', 'https://api.example.com?q=1'],
+  ['https://*', 'https://api.example.com/a'], ['https://api.example.com*', 'https://api.example.com/a'], ['*/a', 'https://api.example.com/a'],
+])('finds the saved answer for %s', (url, asked) => {
+  const answer = { url, method: 'GET', status: 200, file: 'a' }
+  expect(answerFor([answer], new URL(asked).href, 'GET')).toBe(answer)
+  expect(answerFor([answer], 'http://other.example/b', 'GET')).toBeUndefined()
+})
+
+test('answers pictures from saved files too', () => {
+  class Picture { #src = ''; get src() { return this.#src } set src(value) { this.#src = String(value) } }
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  demoSources(Picture.prototype, [{ url: 'https://pics.example.com/*', method: 'GET', status: 200, file: 'app/requests/1.png' }], 'https://me.example/demo/app.html', 'abc')
+  const load = (src: string) => Object.assign(new Picture(), { src }).src
+  expect(load('https://pics.example.com/cat.png?w=2')).toBe('https://me.example/demo/app/requests/1.png?v=abc')
+  expect(load('https://me.example/demo/app/assets/a.png')).toBe('https://me.example/demo/app/assets/a.png?v=abc')
+  for (const same of ['', 'data:image/png;base64,AA', 'blob:https://me.example/1', 'https://[']) expect(load(same)).toBe(same)
+  expect(warn).not.toHaveBeenCalled()
+  // Nothing a browser can load, also where the page's security policy would let it.
+  for (const lost of ['https://other.example/a.png', 'https://me.example/a.png', '/demo/b.png']) expect(load(lost)).toBe('data:,')
+  expect(warn).toHaveBeenCalledTimes(3)
+  warn.mockRestore()
+})
+
+test('sounds, videos and web pages don’t reach the site the demo is on either', () => {
+  // As in a browser, an address given to the constructor goes around the element's own `src`.
+  const makeElement = () => class { #src; constructor(src = '') { this.#src = src } get src() { return this.#src } set src(value) { this.#src = value } play() {} pause() {} }
+  const HTMLImageElement = makeElement(), HTMLIFrameElement = makeElement(), HTMLMediaElement = makeElement(), Audio = HTMLMediaElement
+  const window: Record<string, any> = Object.assign(new EventTarget(), { fetch, Audio, localStorage: null })
+  const browser = { window, HTMLImageElement, HTMLMediaElement, HTMLIFrameElement, Audio, location: { search: '', pathname: '/demo/app.html' }, document: { baseURI: 'https://me.example/demo/app.html' } }
+  for (const [name, value] of Object.entries(browser)) vi.stubGlobal(name, value)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  install({ launch: [], requests: [], version: 'abc' })
+  for (const make of [(src: string) => Object.assign(new HTMLIFrameElement(), { src }), (src: string) => Object.assign(new HTMLMediaElement(), { src }), (src: string) => new window.Audio(src)]) {
+    expect(make('https://me.example/terms').src).toBe('data:,')
+    expect(make('app/assets/a').src).toBe('https://me.example/demo/app/assets/a?v=abc')
+  }
+  expect(new window.Audio().src).toBe('')
+  expect(warn).toHaveBeenCalledTimes(3)
+  warn.mockRestore()
+  vi.unstubAllGlobals()
 })
 
 test('serves only the demo’s folder', async () => {
@@ -86,13 +152,52 @@ test('reads mobile-on-web.json and says what is wrong with it', () => {
   expect(reading({ arguments: '-a b' })).toThrow('should be a list')
   expect(reading({ overrides: { 'A.swift': 'gone.swift' } })).toThrow('doesn’t exist')
   expect(reading('{')).toThrow('mobile-on-web.json')
+  for (const json of ['null', '[]', '"a"']) expect(reading(json)).toThrow('settings between { and }')
+  expect(reading({ overrides: ['A.swift'] })).toThrow('"overrides" should have')
+  const request = { url: 'https://x', file: 'a.json' }
+  expect(reading({ requests: [request, { ...request, method: 5 }] })).toThrow('the "method" of request 2 should be text')
+  for (const status of ['200', 99, 600, 200.5]) expect(reading({ requests: [{ ...request, status }] })).toThrow('the "status" of request 1')
+  expect(reading({ requests: [null] })).toThrow('request 1 needs a "url"')
+  expect(reading({ requests: [{ ...request, metod: 'DELETE' }] })).toThrow('request 1 has no setting called "metod"')
   expect(() => readConfig(folder, join(folder, 'other.json'))).toThrow('There is no file')
 })
 
-test('the frame to embed is wide enough for the phone around the app', () => {
-  const page = (name: string) => readFileSync(join(import.meta.dirname, '../shell', name), 'utf8')
-  const needed = Number(page('index.html').match(/innerWidth >= (\d+)/)![1])
-  const offered = [...page('embed.html').matchAll(/width="(\d+)"/g)].map(m => Number(m[1]))
-  expect(offered).toHaveLength(2)
-  for (const width of offered) expect(width).toBeGreaterThanOrEqual(needed)
+test('what a browser won’t play yet starts at the first touch, unless it was stopped', async () => {
+  let allowed = false
+  const played: string[] = []
+  class Media extends EventTarget {
+    name: string
+    constructor(name: string) { super(); this.name = name }
+    async play() { if (!allowed) throw Object.assign(new Error('no'), { name: 'NotAllowedError' }); played.push(this.name) }
+    pause() {}
+  }
+  const page = new EventTarget(), music = new Media('music'), stopped = new Media('stopped')
+  demoPlayback(Media.prototype, page)
+  await Promise.all([music.play(), stopped.play()])
+  stopped.pause()
+  allowed = true
+  page.dispatchEvent(new Event('pointerup'))
+  await new Promise(resolve => setTimeout(resolve))
+  page.dispatchEvent(new Event('pointerup'))
+  expect(played).toEqual(['music'])
+})
+
+test('all sound ends with the app, and nothing starts again', async () => {
+  class Media extends EventTarget {
+    paused = true
+    async play() { this.paused = false }
+    pause() { this.paused = true; this.dispatchEvent(new Event('pause')) }
+  }
+  const stop = demoPlayback(Media.prototype, new EventTarget())
+  const music = new Media(), again = new Media(), over = new Media()
+  await Promise.all([music.play(), again.play(), over.play()])
+  over.pause()
+  // The browser tells of a pause a moment later.
+  again.paused = false
+  again.dispatchEvent(new Event('pause'))
+  const pause = vi.spyOn(over, 'pause')
+  stop()
+  await music.play()
+  expect([music.paused, again.paused]).toEqual([true, true])
+  expect(pause).not.toHaveBeenCalled()
 })

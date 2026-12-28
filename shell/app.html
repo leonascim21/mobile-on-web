@@ -10,11 +10,11 @@
 <style>
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none }
 #app { position: relative; width: 100%; height: 100% }
-#cover { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 16px; background: #fff; color: #17171c; font: 15px/1.4 system-ui, sans-serif; text-align: center; transition: opacity .3s }
+#cover { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 16px; background: #fff; color: #17171c; font: 15px/1.4 system-ui, sans-serif; text-align: center; transition: opacity .3s, visibility .3s }
 #cover b { font-size: 20px }
 #cover progress { width: 160px; height: 4px; accent-color: currentColor }
 #cover button { font: inherit; padding: 8px 20px; border: 0; border-radius: 99px; background: #17171c; color: #fff; cursor: pointer }
-[data-state=ready] #cover { opacity: 0; pointer-events: none }
+[data-state=ready] #cover { opacity: 0; visibility: hidden; pointer-events: none }
 [data-state=failed] #cover progress, :not([data-state=failed]) > body #cover button { display: none }
 @media (prefers-color-scheme: dark) { #cover { background: #17171c; color: #f2f2f5 } #cover button { background: #f2f2f5; color: #17171c } }
 </style>
@@ -22,28 +22,39 @@ html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: non
 <body>
 <div id="app" data-platform="ios"></div>
 <div id="cover" role="status"><b>{{name}}</b><progress aria-label="Loading"></progress><span id="message"></span><button onclick="location.reload()">Start again</button></div>
-<script src="app/assets/manifest.js"></script>
+<script src="app/assets/manifest.js?v={{version}}"></script>
 <script type="module">
-import { install } from './app/demo.js?v={{version}}'
-import { installSound } from './app/sound.js?v={{version}}'
-import { instantiate } from './app/instantiate.js?v={{version}}'
-import { defaultBrowserSetup } from './app/platforms/browser.js?v={{version}}'
+// index.html draws a status bar and a home indicator over its phone, and says how tall they are.
+const safeArea = () => { document.querySelector('#app').dataset.safeArea = frameElement?.dataset.safeArea ?? '' }
+addEventListener('resize', safeArea)
+safeArea()
 
 const page = document.documentElement, bar = document.querySelector('progress')
+const silence = [] // what stops the app's sound, once that is there
 const fail = error => {
   console.error(error)
   if (page.dataset.state === 'failed') return
   document.querySelector('#message').textContent = page.dataset.state === 'ready' ? 'The demo stopped.' : 'The demo couldn’t start.'
   page.dataset.state = 'failed'
+  for (const stop of silence) stop()
 }
-// A crash in the app ends as an error nobody catches.
-addEventListener('error', event => { if (event.error instanceof WebAssembly.RuntimeError) fail(event.error) })
-addEventListener('unhandledrejection', event => { if (event.reason instanceof WebAssembly.RuntimeError) fail(event.reason) })
+// A crash in the app ends as an error nobody catches. Endless recursion has a kind of its own, not the same in every browser.
+const isCrash = error => error instanceof WebAssembly.RuntimeError || /call stack|too much recursion/i.test(error?.message)
+addEventListener('error', event => { if (isCrash(event.error)) fail(event.error) })
+addEventListener('unhandledrejection', event => { if (isCrash(event.reason)) fail(event.reason) })
 document.addEventListener('swiftuiwebready', () => { page.dataset.state = 'ready' }, { once: true })
 
 try {
+  // In here, so that one that doesn't load also ends with a message.
+  const [{ install }, { installSound, stopSound }, { instantiate }, { defaultBrowserSetup }] = await Promise.all([
+    import('./app/demo.js?v={{version}}'),
+    import('./app/sound.js?v={{version}}'),
+    import('./app/instantiate.js?v={{version}}'),
+    import('./app/platforms/browser.js?v={{version}}'),
+  ])
   const setup = {{setup}}
-  const args = install(setup)
+  const { args, silence: stopMedia } = install({ ...setup, version: '{{version}}' })
+  silence.push(stopSound, stopMedia)
   const sound = installSound(setup.sounds, 'app/assets/')
   const response = await fetch('app/{{wasm}}?v={{version}}')
   if (!response.ok) throw new Error(`The app didn’t load (${response.status})`)

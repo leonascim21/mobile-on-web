@@ -9,27 +9,51 @@
 html, body { margin: 0; height: 100%; overflow: hidden }
 iframe { display: block; border: 0; width: 100%; height: 100% }
 .framed { display: grid; place-content: center; background: #e9e9ee }
-.framed #phone { width: 393px; height: 852px; padding: 12px; border-radius: 58px; background: #17171c; box-shadow: 0 0 0 2px #45454d, 0 24px 60px #0004 }
+.framed #phone { width: 417px; height: 876px; padding: 12px; border-radius: 58px; background: #17171c; box-shadow: 0 0 0 2px #45454d, 0 24px 60px #0004 }
 .framed iframe { border-radius: 46px; background: #fff }
-#phone { width: 100%; height: 100% }
+#phone { position: relative; width: 100%; height: 100%; box-sizing: border-box }
+#status, #home { display: none; position: absolute; left: 12px; right: 12px; color: #000; pointer-events: none }
+.framed #status { display: flex; top: 12px; height: 59px; padding: 0 32px; box-sizing: border-box; align-items: center; justify-content: space-between; font: 600 17px system-ui, sans-serif }
+.framed #home { display: block; bottom: 20px; left: 50%; right: auto; width: 139px; height: 5px; border-radius: 3px; margin-left: -69.5px; background: currentColor }
+#phone[data-bar=dark] :is(#status, #home) { color: #fff }
+.framed #phone[data-bar=hidden] #status, .framed #phone[data-bar=none] :is(#status, #home) { display: none }
+#status svg { height: 13px; fill: currentColor }
 @media (prefers-color-scheme: dark) { .framed { background: #26262b } }
 </style>
 </head>
 <body>
-<div id="phone"><iframe title="{{name}}"></iframe></div>
+<div id="phone"><iframe title="{{name}}"></iframe>
+<div id="status" aria-hidden="true"><time></time><svg viewBox="0 0 48 13"><path d="M0 9h3v4H0zm5-3h3v7H5zm5-3h3v10h-3zm5-3h3v13h-3z"/><path d="M24 1h19a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H24a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2zm0 1.2a.8.8 0 0 0-.8.8v7c0 .4.4.8.8.8h19c.4 0 .8-.4.8-.8V3a.8.8 0 0 0-.8-.8zM24.5 3.5h18v6h-18zM46 5h1.5v3H46z" fill-rule="evenodd"/></svg></div>
+<div id="home"></div></div>
 <script>
 // Add ?frame=0 to the address for the app alone. On a phone it is always alone.
-const query = new URLSearchParams(location.search), phone = document.querySelector('#phone')
+const query = new URLSearchParams(location.search), phone = document.querySelector('#phone'), app = document.querySelector('iframe')
 const wantsFrame = query.get('frame') !== '0'
 query.delete('frame')
-document.querySelector('iframe').src = 'app.html' + (query.size ? `?${query}` : '')
 const fit = () => {
-  const framed = wantsFrame && innerWidth >= 450 // wider than any phone, and what embed.html asks for
+  const framed = wantsFrame && innerWidth >= 450 && innerHeight >= 500 // more than any phone has, upright or on its side, and no more than embed.html asks for
+  // What is under the status bar and the home indicator, for app.html: top, left, bottom, right.
+  app.dataset.safeArea = framed ? '59 0 34 0' : ''
   document.body.className = framed ? 'framed' : ''
   phone.style.zoom = framed ? Math.min(1, (innerHeight - 32) / 876, (innerWidth - 32) / 417) : ''
 }
-addEventListener('resize', fit)
 fit()
+// Not the resize event: a page inside another one can start with no width, and get its size without that event.
+new ResizeObserver(fit).observe(document.documentElement)
+// The app says which colour its status bar has, or that it hides it.
+app.onload = () => {
+  // In a sandbox the two pages can't see each other. The app then doesn't leave room for the bars.
+  if (!app.contentDocument) phone.dataset.bar = 'none'
+  const inner = app.contentDocument?.querySelector('#app')
+  if (!inner) return
+  const show = () => { phone.dataset.bar = inner.dataset.statusBar ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') }
+  new MutationObserver(show).observe(inner, { attributeFilter: ['data-status-bar'] })
+  show()
+}
+app.src = 'app.html' + (query.size ? `?${query}` : '')
+const tick = () => { document.querySelector('time').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s*[ap]\.?m\.?$/i, '') }
+tick()
+setInterval(tick, 10_000)
 </script>
 </body>
 </html>

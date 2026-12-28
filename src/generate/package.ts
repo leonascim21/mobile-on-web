@@ -9,6 +9,7 @@ export interface Module {
   settings: string[]
   /** Resource rules, written as in Package.swift. */
   resources: string[]
+  defaultLocalization?: string
 }
 
 const quote = (text: string) => JSON.stringify(text).replaceAll('\\/', '/')
@@ -33,7 +34,7 @@ export const traitsFor = (blankedSources: Iterable<string>): string[] => {
 }
 
 /** What nearly every Swift file can see on an iPhone without asking for it by name. */
-const always = ['SwiftUI', 'UIKit', 'Foundation', 'Combine', 'os', 'OSLog', 'Dispatch']
+export const always = ['SwiftUI', 'UIKit', 'Foundation', 'Combine', 'os', 'OSLog', 'Dispatch']
 const owner = new Map(Object.entries(runtime.modules).flatMap(([name, modules]) => modules.map(module => [module, name] as const)))
 const folders: Record<string, string> = { SwiftUIWeb: '', Shadows: '/Packages/Shadows', UIKitWeb: '/Packages/UIKitWeb' }
 
@@ -72,6 +73,7 @@ import PackageDescription
 
 let package = Package(
     name: "Demo",
+    defaultLocalization: ${quote(modules.find(module => module.defaultLocalization)?.defaultLocalization ?? 'en')},
     platforms: [.macOS(.v14)],
     products: [.executable(name: ${quote(app.name)}, targets: [${quote(app.name)}])],
     dependencies: [
@@ -105,8 +107,15 @@ export function settingsFromXcode(settings: Record<string, string>): string[] {
   features.delete('MemberImportVisibility')
   out.push(...[...features].map(name => `.enableUpcomingFeature(${quote(name)})`))
   if (settings.SWIFT_DEFAULT_ACTOR_ISOLATION === 'MainActor') out.push('.defaultIsolation(MainActor.self)')
-  const conditions = (settings.SWIFT_ACTIVE_COMPILATION_CONDITIONS ?? '').split(/\s+/).filter(word => /^\w+$/.test(word))
-  return [...out, ...conditions.map(name => `.define(${quote(name)})`)]
+  return [...out, ...conditionsOf(settings).map(name => `.define(${quote(name)})`)]
+}
+
+/** The names an app's `#if` can ask for, from the setting for them and from `-D` flags. */
+export function conditionsOf(settings: Record<string, string>): string[] {
+  const names = (settings.SWIFT_ACTIVE_COMPILATION_CONDITIONS ?? '').split(/\s+/).filter(word => /^\w+$/.test(word))
+  // One after -Xcc is for C.
+  const flags = (settings.OTHER_SWIFT_FLAGS ?? '').replace(/["']/g, '').matchAll(/(?<!\S)(?<!-Xcc\s+)-D\s*(\w+)(?!\S)/g)
+  return [...new Set([...names, ...[...flags].map(match => match[1]!)])]
 }
 
 /** One entry of the settings `swift package dump-package` prints for a target. */

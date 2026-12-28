@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util'
-import { existsSync } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
 import { build } from './build.ts'
+import { readConfig } from './config.ts'
+import { pageOf } from './demo.ts'
 import { describe, inspect } from './inspect.ts'
 import { serve } from './preview.ts'
 import { setup } from './setup.ts'
@@ -14,6 +14,7 @@ const help = `Usage: mobile-on-web <command>
 
   inspect [folder]     Say what an iOS app uses and what has no browser version yet
     --target <name>    The app to look at, if the project has more than one
+    --config <file>    Settings, if not mobile-on-web.json in the project
     --json             Print the full report as JSON
 
   build [folder]       Make the demo, in <folder>-web next to the project
@@ -35,17 +36,15 @@ try {
   if (values.help || !command) console.log(help)
   else if (command === 'setup') await setup({ yes: values.yes })
   else if (command === 'inspect') {
-    const report = inspect(folder, values.target)
-    console.log(values.json ? JSON.stringify(report, null, 2) : describe(report))
+    const report = inspect(folder, values.target ?? readConfig(folder, values.config).target)
+    // Build settings can have keys in them, and a report gets passed on.
+    console.log(values.json ? JSON.stringify(report, (key, value) => key === 'settings' ? undefined : value, 2) : describe(report))
   } else if (command === 'build') {
     const { check } = await build(folder, values)
     // The files are there to look into, but a script shouldn't publish them.
     if (check && check.state !== 'ready') process.exitCode = 1
   } else if (command === 'preview') {
-    // Takes the demo itself, or the project it was made from.
-    const demo = [folder, join(resolve(folder), '..', `${basename(resolve(folder))}-web`)].map(path => join(path, 'site')).find(path => existsSync(path))
-    if (!demo) throw new Error('There is no demo here yet. Run: mobile-on-web build')
-    const { url } = await serve(demo, Number(values.port ?? 8080))
+    const { url } = await serve(pageOf(folder), Number(values.port ?? 8080))
     console.log(`Open ${url}\nPress Ctrl+C to stop.`)
   } else throw new Error(`Unknown command: ${command}\n\n${help}`)
 } catch (error) {

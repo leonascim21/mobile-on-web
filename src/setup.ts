@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { createReadStream, existsSync, readFileSync } from 'node:fs'
+import { createReadStream, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
@@ -113,6 +113,19 @@ async function checkTools() {
   }
 }
 
+/** Removes the browser frameworks that earlier versions of this tool installed. Returns how many there were. */
+export async function removeOldFrameworks(): Promise<number> {
+  const { frameworks } = home(), all = dirname(frameworks)
+  if (!existsSync(all)) return 0
+  const old = readdirSync(all).filter(name => {
+    // Named and checked out the way setup does it: anything else in there is somebody else's.
+    const head = join(all, name, '.git/HEAD'), commit = /^([0-9a-f]{12})-[0-9a-f]{8}$/.exec(name)?.[1]
+    return commit && name !== basename(frameworks) && existsSync(head) && readFileSync(head, 'utf8').startsWith(commit)
+  })
+  for (const name of old) await rm(join(all, name), { recursive: true })
+  return old.length
+}
+
 export async function setup({ yes = false } = {}) {
   const { root, swift } = home()
   const missing = steps().filter(step => !step.done())
@@ -139,5 +152,7 @@ export async function setup({ yes = false } = {}) {
     throw new Error(`The compiler is installed but doesn’t start. It may need system libraries: see https://www.swift.org/install/linux\n${error.message}`)
   })
   if (!version.includes(`Swift version ${runtime.swift} `)) throw new Error(`Expected Swift ${runtime.swift}, found: ${version.trim()}`)
+  const removed = await removeOldFrameworks()
+  if (removed) console.log(`Removed ${removed} older version${removed > 1 ? 's' : ''} of swiftui-web.`)
   console.log(`${missing.length ? '\n' : ''}Ready. To see what an app needs: mobile-on-web inspect <folder>`)
 }

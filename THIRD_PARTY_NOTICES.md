@@ -1,0 +1,22 @@
+# Third-party notices
+
+mobile-on-web has the MIT licence (see `LICENSE`), except for the parts below.
+
+## swiftui-web
+
+https://github.com/iamcgn/swiftui-web, Apache License 2.0. The full licence is in `patches/LICENSE` and the project's own notice in `patches/NOTICE`.
+
+- `patches/swiftui-web.patch` contains parts of swiftui-web's source, together with the changes mobile-on-web makes to it. The patch says which files are changed and how. It has the same licence as swiftui-web.
+- `src/generate/source.ts` follows the rules of swiftui-web's `scripts/ios-conditions.py`, and `src/generate/package.ts` uses patterns from its `Tools/Traits/traits.py`. Both were rewritten in TypeScript.
+
+swiftui-web itself isn't in this package. `mobile-on-web setup` downloads it.
+
+## Apple Lossless Audio Codec
+
+https://github.com/macosforge/alac, Copyright Apple Inc., Apache License 2.0 (the same text as `patches/LICENSE`).
+
+- `src/sound/alac.ts` is a decoder written in TypeScript from Apple's reference decoder.
+
+## In a finished demo
+
+A demo contains compiled parts of other projects. The build puts their licences in `site/NOTICES.txt`, which has to stay with the demo. Those in `shell/licences` are for this file: nothing of Lucide or wasi-libc itself is in this package.

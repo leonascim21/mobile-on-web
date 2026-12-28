@@ -16,15 +16,16 @@ export function findChrome(): string | undefined {
 
 export interface Check { state: 'ready' | 'failed' | 'timeout', errors: string[], warnings: string[] }
 
-/** Opens a demo once at phone size, the way a visitor would, and takes a picture of the first screen. */
-export async function tryOut(chrome: string, url: string, picture: string): Promise<Check> {
+/** Opens a demo once at phone size, the way a visitor would, and takes a picture of the first screen. It gets `limit` to load. */
+export async function tryOut(chrome: string, url: string, picture: string, limit = 60_000): Promise<Check> {
   const profile = mkdtempSync(join(tmpdir(), 'mobile-on-web-chrome-'))
   const child = spawn(chrome, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--hide-scrollbars',
     // Chrome refuses to start as root with its sandbox on, as in a container.
     ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'pipe'] })
-  const closed = new Promise(resolve => child.once('close', resolve))
+  // Not 'close', which never comes when the command is a script and a program it started is still running.
+  const ended = new Promise(resolve => child.once('exit', resolve).once('error', resolve))
   try {
     const address = await new Promise<string>((resolve, reject) => {
       let text = ''
@@ -32,7 +33,7 @@ export async function tryOut(chrome: string, url: string, picture: string): Prom
         const found = /DevTools listening on (ws:\S+)/.exec(text += chunk)
         if (found) resolve(found[1]!)
       })
-      child.once('error', reject)
+      child.once('error', error => reject(new Error(`Chrome didn’t start:\n${error.message}`)))
       child.once('close', () => reject(new Error(`Chrome didn’t start:\n${text.trim().slice(-500)}`)))
       setTimeout(() => reject(new Error('Chrome didn’t start in time')), 30_000).unref()
     })
@@ -41,7 +42,7 @@ export async function tryOut(chrome: string, url: string, picture: string): Prom
 
     const errors: string[] = [], warnings: string[] = []
     const waiting = new Map<number, { resolve: (value: any) => void, reject: (error: Error) => void }>()
-    let id = 0, session: string | undefined
+    let id = 0, session: string | undefined, crash = () => {}
     const send = (method: string, params: object = {}): Promise<any> => new Promise((resolve, reject) => {
       waiting.set(++id, { resolve, reject })
       socket.send(JSON.stringify({ id, method, params, sessionId: session }))
@@ -61,32 +62,50 @@ export async function tryOut(chrome: string, url: string, picture: string): Prom
         ;(params.type === 'error' ? errors : warnings).push(text)
       } else if (method === 'Log.entryAdded' && params.entry.level === 'error') {
         errors.push(`${params.entry.text}${params.entry.url ? ` (${params.entry.url})` : ''}`)
+      } else if (method === 'Inspector.targetCrashed') crash()
+    }
+    const visit = async (): Promise<Check['state']> => {
+      const { targetId } = await send('Target.createTarget', { url: 'about:blank' })
+      session = (await send('Target.attachToTarget', { targetId, flatten: true })).sessionId
+      await send('Runtime.enable')
+      await send('Log.enable')
+      await send('Page.enable')
+      await send('Inspector.enable')
+      await send('Emulation.setDeviceMetricsOverride', { width: 393, height: 852, deviceScaleFactor: 2, mobile: true })
+      await send('Page.navigate', { url })
+      let state: Check['state'] = 'timeout'
+      for (const end = Date.now() + limit; Date.now() < end;) {
+        await new Promise(resolve => setTimeout(resolve, 200))
+        const { result } = await send('Runtime.evaluate', { expression: 'document.documentElement.dataset.state' })
+        if (result.value) { state = result.value; break }
       }
-    }
-    const { targetId } = await send('Target.createTarget', { url: 'about:blank' })
-    session = (await send('Target.attachToTarget', { targetId, flatten: true })).sessionId
-    await send('Runtime.enable')
-    await send('Log.enable')
-    await send('Page.enable')
-    await send('Emulation.setDeviceMetricsOverride', { width: 393, height: 852, deviceScaleFactor: 2, mobile: true })
-    await send('Page.navigate', { url })
-    let state: Check['state'] = 'timeout'
-    for (const end = Date.now() + 60_000; Date.now() < end;) {
-      await new Promise(resolve => setTimeout(resolve, 200))
+      // Long enough for the first animations, and for a crash right after the first frame.
+      await new Promise(resolve => setTimeout(resolve, 2000))
       const { result } = await send('Runtime.evaluate', { expression: 'document.documentElement.dataset.state' })
-      if (result.value) { state = result.value; break }
+      if (result.value) state = result.value
+      const { data } = await send('Page.captureScreenshot', { format: 'png' })
+      writeFileSync(picture, Buffer.from(data, 'base64'))
+      return state
     }
-    // Long enough for the first animations, and for a crash right after the first frame.
-    await new Promise(resolve => setTimeout(resolve, 2000))
-    const { result } = await send('Runtime.evaluate', { expression: 'document.documentElement.dataset.state' })
-    if (result.value) state = result.value
-    const { data } = await send('Page.captureScreenshot', { format: 'png' })
-    writeFileSync(picture, Buffer.from(data, 'base64'))
+    // An app that never gives control back leaves Chrome without an answer, and so does a page that crashes.
+    const stuck = new Promise<Check['state']>(resolve => {
+      crash = () => { errors.push('The page crashed. It may have run out of memory'); resolve('failed') }
+      socket.onclose = crash
+      // Longer than the visit takes by itself, which has a limit of its own.
+      setTimeout(resolve, limit + 10_000, 'timeout').unref()
+    })
+    const state = await Promise.race([visit(), stuck])
+    socket.onclose = null
+    // Killing such a script would leave its Chrome running, so that one is asked to stop first.
+    session = undefined
+    send('Browser.close').catch(() => {})
     socket.close()
+    await Promise.race([ended, new Promise(resolve => setTimeout(resolve, 5000).unref())])
     return { state, errors: [...new Set(errors)], warnings: [...new Set(warnings)] }
   } finally {
     child.kill()
-    await closed
+    await ended
+    child.stderr.destroy()
     rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
   }
 }

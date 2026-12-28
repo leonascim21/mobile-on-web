@@ -29,6 +29,8 @@ export function readConfig(root: string, path?: string): Config {
   } catch (error) {
     throw wrong((error as Error).message)
   }
+  const isObject = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value)
+  if (!isObject(json)) throw wrong('there should be settings between { and }')
   const known = ['name', 'target', 'arguments', 'overrides', 'requests']
   const unknown = Object.keys(json).find(key => !known.includes(key))
   if (unknown) throw wrong(`there is no setting called "${unknown}". There is: ${known.join(', ')}`)
@@ -46,17 +48,24 @@ export function readConfig(root: string, path?: string): Config {
   }
   const launch = json.arguments ?? []
   if (!Array.isArray(launch) || launch.some(item => typeof item !== 'string')) throw wrong('"arguments" should be a list of texts')
+  const overrides = json.overrides ?? {}
+  if (!isObject(overrides)) throw wrong('"overrides" should have the files to replace between { and }')
   const requests = json.requests ?? []
   if (!Array.isArray(requests)) throw wrong('"requests" should be a list')
 
   return {
     name: text('name'), target: text('target'), arguments: launch,
-    overrides: new Map(Object.entries(json.overrides ?? {}).map(([key, value]) =>
+    overrides: new Map(Object.entries(overrides).map(([key, value]) =>
       [key, value === null ? null : beside(value, `the override of ${key}`)])),
     requests: requests.map((item, index) => {
       const where = `request ${index + 1}`
       if (typeof item?.url !== 'string') throw wrong(`${where} needs a "url"`)
-      return { url: item.url, method: item.method ?? 'GET', status: item.status ?? 200, file: beside(item.file, where) }
+      const fields = ['url', 'file', 'method', 'status'], other = Object.keys(item).find(key => !fields.includes(key))
+      if (other) throw wrong(`${where} has no setting called "${other}". There is: ${fields.join(', ')}`)
+      const { url, method = 'GET', status = 200 } = item
+      if (typeof method !== 'string') throw wrong(`the "method" of ${where} should be text`)
+      if (!Number.isInteger(status) || status < 200 || status > 599) throw wrong(`the "status" of ${where} should be a number from 200 to 599`)
+      return { url, method, status, file: beside(item.file, where) }
     }),
   }
 }

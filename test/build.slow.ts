@@ -1,10 +1,12 @@
 // Real builds. They need `mobile-on-web setup` and Chrome (or CHROME_PATH), and take minutes: npm run test:build
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { build } from '../src/build.ts'
+import { findChrome } from '../src/chrome.ts'
+import { serve } from '../src/preview.ts'
 
 let folder: string, app: string
 beforeAll(() => {
@@ -35,4 +37,34 @@ test('stops at an API with no browser version, says where, and leaves the last d
   await expect(build(app, { fast: true })).rejects.toThrow(/Todo\/Extra\.swift:4:20\n.*notInAnyBrowser/)
   expect(readFileSync(join(folder, 'Todo-web/REPORT.md'), 'utf8')).toBe(report)
   expect(existsSync(join(folder, 'Todo-web/site/app/Todo.wasm'))).toBe(true)
+}, 1_000_000)
+
+/** Opens a page until the last of the lines is in its console, and gives what an app printed there. */
+async function printed(url: string, last: string): Promise<string[]> {
+  const chrome = spawn(findChrome()!, ['--headless=new', '--enable-logging=stderr', `--user-data-dir=${mkdtempSync(join(folder, 'chrome-'))}`,
+    '--window-size=393,852', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), url], { stdio: ['ignore', 'ignore', 'pipe'] })
+  const lines: string[] = []
+  await new Promise<void>(resolve => {
+    setTimeout(resolve, 60_000).unref()
+    chrome.stderr.setEncoding('utf8').on('data', (text: string) => {
+      lines.push(...[...text.matchAll(/CONSOLE[^\]]*\] "(.*)", source:/g)].map(([, line]) => line!))
+      if (lines.includes(last)) resolve()
+    })
+  })
+  chrome.kill()
+  await new Promise(resolve => chrome.once('close', resolve))
+  return lines
+}
+
+test('an app reads its files and works with its own web pages', async () => {
+  const parts = join(folder, 'Parts')
+  cpSync(new URL('../fixtures/WebParts', import.meta.url).pathname, parts, { recursive: true })
+  const { out, check } = await build(parts, { fast: true })
+  expect(check).toEqual({ state: 'ready', errors: [], warnings: [] })
+  const { url, server } = await serve(join(out, 'site'), 0)
+  const room = await printed(`${url}app.html`, 'sum 5.5')
+  expect(room).toEqual(expect.arrayContaining(['quotes ["First", "Second", "Third"]', 'welcome Hello from a file', 'missing nil', 'listed ["room.js"]',
+    'version 1.2 com.example.parts', 'dice 1099511627776.0', 'painted 2', 'finished', 'early 8']))
+  expect(await printed(`${url}app.html?args=-tab%20note`, 'link https://example.com/more')).toContain('link https://example.com/more')
+  server.close()
 }, 1_000_000)

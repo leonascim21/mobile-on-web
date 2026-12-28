@@ -1,12 +1,18 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, extname, join, relative, resolve } from 'node:path'
-import { withoutObjectiveC } from './generate/source.ts'
+import { compiledLines } from './generate/conditions.ts'
+import { conditionsOf } from './generate/package.ts'
+import { asOnPhone } from './generate/source.ts'
 import { available, simulated } from './runtime.ts'
 import { blank, importedModule } from './swift.ts'
+import { textsIn, withoutUnknown } from './xcode/info.ts'
 import { targetsFor } from './xcode/package.ts'
-import { type AppTarget, findXcodeproj, readAppTargets } from './xcode/project.ts'
+import { type AppTarget, compiled, findXcodeproj, readAppTargets } from './xcode/project.ts'
+import { everySetting, expand, moduleNameOf } from './xcode/settings.ts'
 
 export interface Place { file: string, line: number }
+/** A module with no browser version. `inProject` when it isn't Apple's but another target of the project. */
+export interface Missing { module: string, places: Place[], inProject?: true }
 export interface Report {
   kind: 'ios'
   root: string
@@ -14,14 +20,18 @@ export interface Report {
   base: string
   target: AppTarget
   packageTargets: { name: string, folder: string }[]
+  /** Products of local packages that reading a Package.swift as text didn't find. */
+  unsure: string[]
   swiftFiles: string[]
   swiftBytes: number
   /** Every module the app imports that isn't its own. */
   imports: string[]
-  missing: { module: string, places: Place[] }[]
+  missing: Missing[]
   /** Uses of the Objective-C runtime that a build can't replace. */
   objectiveC: Place[]
   otherLanguages: string[]
+  /** Files Xcode compiles that are not code. A build leaves out what is in them. */
+  notCompiled: string[]
   secrets: (Place & { what: string })[]
 }
 
@@ -41,9 +51,17 @@ export function kindOf(folder: string): 'ios' | 'expo' | undefined {
   return findXcodeproj(folder) ? 'ios' : undefined
 }
 
-function swiftUnder(folder: string): string[] {
+/** Data models and screens made in Xcode. A launch screen isn't missed: a demo has its own loading screen. */
+function notCompiled(folder: string, resources: string[]): string[] {
+  return resources
+    .flatMap(path => extname(path) === '.lproj' ? readdirSync(join(folder, path)).sort().map(name => join(path, name)) : [path])
+    .filter(path => /\.(?:xcdatamodeld?|storyboard|xib|intentdefinition)$/.test(path) && !/^Launch ?Screen\b/i.test(basename(path)))
+}
+
+function codeUnder(folder: string, skipped: string[]): string[] {
   return readdirSync(folder, { recursive: true, encoding: 'utf8' })
-    .filter(name => extname(name) === '.swift').map(name => join(folder, name))
+    .filter(name => compiled.has(extname(name)) && !skipped.some(path => name === join(path) || name.startsWith(join(path, '/'))))
+    .map(name => join(folder, name))
 }
 
 export function inspect(folder: string, wanted?: string): Report {
@@ -61,39 +79,64 @@ export function inspect(folder: string, wanted?: string): Report {
   if (!target) throw new Error(`No app target named ${wanted}. There is: ${names}`)
 
   const base = resolve(xcodeproj, '..')
-  const packageTargets = target.localPackages.flatMap(path =>
-    targetsFor(join(base, path), target.products).map(({ name, path: own }) => ({ name, folder: join(base, path, own) })))
-  const files = [
-    ...target.sources.filter(file => extname(file) === '.swift').map(file => join(base, file)),
-    ...packageTargets.flatMap(one => swiftUnder(one.folder)),
-  ].sort()
+  const { targets: packageTargets, unknown } = targetsFor(target.localPackages.map(path => join(base, path)), target.products)
+  const unsure = target.localPackages.length ? unknown.filter(name => !available.has(name) && !target.webProducts.includes(name)) : []
+  const appCode = new Set(target.sources.map(file => join(base, file)))
+  const code = [...appCode, ...packageTargets.flatMap(one => codeUnder(one.folder, one.skipped))].sort()
+  const files = code.filter(file => extname(file) === '.swift')
 
-  const own = new Set([target.name, ...packageTargets.map(one => one.name)])
+  const own = new Set([target.name, moduleNameOf(target.name, target.settings), ...packageTargets.map(one => one.name)])
+  const flags = new Set(conditionsOf(target.settings))
   const imports = new Map<string, Place[]>()
+  const secretIn = (text: string) => secrets.find(([, pattern]) => pattern.test(text))?.[0]
   const report: Report = {
     kind: 'ios', root, base, target, swiftFiles: files.map(file => relative(root, file)), swiftBytes: 0, imports: [], missing: [],
-    objectiveC: [], secrets: [],
+    objectiveC: [], secrets: [], unsure,
     packageTargets: packageTargets.map(one => ({ name: one.name, folder: relative(root, one.folder) })),
-    otherLanguages: target.sources.filter(file => extname(file) !== '.swift'),
+    otherLanguages: code.filter(file => extname(file) !== '.swift').map(file => relative(root, file)),
+    notCompiled: notCompiled(base, target.resources).map(file => relative(root, join(base, file))),
   }
   for (const path of files) {
     const source = readFileSync(path, 'utf8'), file = relative(root, path)
     report.swiftBytes += Buffer.byteLength(source)
     const original = source.split('\n')
-    const left = blank(withoutObjectiveC(source)).split('\n')
+    const left = blank(asOnPhone(source)).split('\n')
+    // Of a package's own flags nothing is known here.
+    const isCompiled = compiledLines(left, appCode.has(path) ? flags : new Set(), module => own.has(module) || unsure.length > 0)
     blank(source).split('\n').forEach((code, index) => {
       const place = { file, line: index + 1 }
-      const module = importedModule(code)
-      if (module && !own.has(module)) imports.set(module, [...imports.get(module) ?? [], place])
-      if (/@objc\b|@objcMembers\b|#selector\b|#keyPath\b|\bNSClassFromString\b/.test(left[index]!)) report.objectiveC.push(place)
+      const module = isCompiled[index] === false ? undefined : importedModule(code)
+      // Where only the compiler can say whether a line counts, it also has to say whether the module is there.
+      if (module && !own.has(module)) imports.set(module, [...imports.get(module) ?? [], ...isCompiled[index] ? [place] : []])
+      if (isCompiled[index] !== false && /@objc\b|@objcMembers\b|#selector\b|#keyPath\b|\bNSClassFromString\b/.test(left[index]!)) report.objectiveC.push(place)
       // A line that is all comment holds no secret the app would ship.
-      const what = code.trim() && secrets.find(([, pattern]) => pattern.test(original[index]!))?.[0]
+      const what = code.trim() && secretIn(original[index]!)
       if (what) report.secrets.push({ ...place, what })
     })
   }
+  const variables = everySetting(target.name, target.settings)
+  for (const path of [...target.infoFile ? [target.infoFile] : [], ...target.resources.filter(file => extname(file) === '.plist')]) {
+    if (!existsSync(join(base, path))) continue
+    for (const { key, value, line } of textsIn(readFileSync(join(base, path), 'utf8'))) {
+      // Only the app's own Info.plist has the build settings filled in, and one that isn't there is no secret.
+      const what = secretIn(`${key} = "${path === target.infoFile ? withoutUnknown(expand(value, variables)) : value}"`)
+      if (what) report.secrets.push({ file: relative(root, join(base, path)), line, what })
+    }
+  }
   report.imports = [...imports.keys()].sort()
-  report.missing = report.imports.filter(module => !available.has(module)).map(module => ({ module, places: imports.get(module)! }))
+  report.missing = report.imports.filter(module => !available.has(module) && !unsure.includes(module) && imports.get(module)!.length)
+    .map(module => ({ module, places: imports.get(module)!, ...(target.otherModules.includes(module) ? { inProject: true } : {}) }))
   return report
+}
+
+/** The modules a build can't do without, Apple's under the title given and the project's own after them. */
+export function describeMissing(missing: Missing[], title: string): string[] {
+  const list = (some: Missing[]) => some.flatMap(({ module, places }) => [`  ${module}`, ...describePlaces(places)])
+  const own = missing.filter(one => one.inProject), others = missing.filter(one => !one.inProject)
+  return [
+    ...(others.length ? [title, ...list(others)] : []),
+    ...(own.length ? ['Frameworks and libraries that are targets of this project can’t be built yet. Move their code into a local Swift package:', ...list(own)] : []),
+  ]
 }
 
 export function describePlaces(places: Place[]): string[] {
@@ -114,14 +157,15 @@ export function describe(report: Report): string {
   lines.push('', `Has a browser version: ${found.filter(module => !simulated.has(module)).join(', ') || 'none'}`)
   const pretend = found.filter(module => simulated.has(module))
   if (pretend.length) lines.push(`Simulated, because a browser can’t do it: ${pretend.join(', ')}`)
-  if (report.missing.length) {
-    lines.push('', 'No browser version, so the app won’t build yet:')
-    for (const { module, places } of report.missing) lines.push(`  ${module}`, ...describePlaces(places))
+  if (report.missing.length) lines.push('', ...describeMissing(report.missing, 'No browser version, so the app won’t build yet:'))
+  if (report.unsure.length) {
+    lines.push('', 'Can’t tell where these come from. Their Package.swift is only read as text here, and a build finds out more:', ...report.unsure.map(name => `    ${name}`))
   }
   if (report.objectiveC.length) lines.push('', 'Uses the Objective-C runtime, which the standard web SDK doesn’t have:', ...describePlaces(report.objectiveC))
   if (report.otherLanguages.length) lines.push('', 'Not Swift, so not supported:', ...report.otherLanguages.slice(0, 5).map(file => `    ${file}`))
+  if (report.notCompiled.length) lines.push('', 'Can’t be compiled for a browser yet, so what is in them will be missing:', ...report.notCompiled.map(file => `    ${file}`))
   if (report.secrets.length) {
-    lines.push('', 'Check these before you publish. Anyone who opens a demo can read what is compiled into it:')
+    lines.push('', 'Check these before you publish. Anyone who opens a demo can read what is in it:')
     for (const { what, ...place } of report.secrets) lines.push(`    ${place.file}:${place.line} (${what})`)
   }
   lines.push('', 'This compares framework names only. A build can still find missing pieces inside them.')

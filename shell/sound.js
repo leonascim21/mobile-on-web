@@ -9,6 +9,13 @@ const chunk = 2048
 const running = new Set()
 const wakeUp = () => { for (const engine of running) if (engine.context.state !== 'running') engine.context.resume() }
 
+let isOver = false
+/** Silences the engines for good, for when the app has crashed. */
+export function stopSound() {
+  isOver = true
+  for (const engine of running) engine.pause()
+}
+
 class Node {
   #volume = 1
   #inputVolume = 1
@@ -209,6 +216,7 @@ class Engine {
   speedChanged() { for (const node of this.nodes) if (node instanceof Player) node.place() }
 
   start() {
+    if (isOver) return
     if (!this.context) {
       this.context = this.makeContext(this.#rate || 48_000)
       this.output.build()

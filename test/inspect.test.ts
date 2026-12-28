@@ -25,9 +25,18 @@ test('finds what the app target builds, exceptions included', () => {
   expect(missing).toEqual([])
 })
 
+test('keeps a folder reference whole, in both forms Xcode has', () => {
+  cpSync(new URL('../fixtures/WebParts', import.meta.url).pathname, folder, { recursive: true })
+  expect(inspect(folder).target.resources).toEqual(['Page', 'Parts/en.lproj', 'Parts/quotes.json'])
+  const project = join(folder, 'Parts.xcodeproj/project.pbxproj')
+  cpSync(join(folder, 'Page'), join(folder, 'Parts/More/Page'), { recursive: true })
+  writeFileSync(project, readFileSync(project, 'utf8').replace('SynchronizedRootGroup; path', 'SynchronizedRootGroup; explicitFolders = (More/Page); path'))
+  expect(inspect(folder).target.resources).toEqual(['Page', 'Parts/More/Page', 'Parts/en.lproj', 'Parts/quotes.json'])
+})
+
 test('reads Debug settings on top of the project’s', () => {
   expect(inspect(fixture).target.settings).toMatchObject({
-    SWIFT_ACTIVE_COMPILATION_CONDITIONS: 'DEBUG $(inherited)', SWIFT_VERSION: '6.0',
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: 'DEBUG', SWIFT_VERSION: '6.0',
   })
 })
 
@@ -71,6 +80,29 @@ test('reads projects that list every file', () => {
   ])
 })
 
+test('puts settings together as Xcode does, .xcconfig files included', () => {
+  mkdirSync(join(folder, 'App.xcodeproj'))
+  mkdirSync(join(folder, 'Config'))
+  writeFileSync(join(folder, 'Config/App.xcconfig'), [
+    '#include "Shared.xcconfig"', '#include? "Secrets.xcconfig"', 'FLAGS = $(inherited) FILE // why', 'FLAGS[sdk=iphoneos*] = $(inherited) PHONE',
+    'FLAGS[sdk=macosx*] = MAC', 'FLAGS[sdk=iphoneos*][config=Release] = SHIP', 'VERSION = 2',
+  ].join('\n'))
+  writeFileSync(join(folder, 'Config/Shared.xcconfig'), '#include "App.xcconfig"\r\nNAME = My App\r\nVERSION = 1\r\n')
+  writeFileSync(join(folder, 'App.xcodeproj/project.pbxproj'), `{ objects = {
+    P = {isa = PBXProject; mainGroup = G; targets = (T); buildConfigurationList = PL; };
+    G = {isa = PBXGroup; children = (C); sourceTree = "<group>"; };
+    C = {isa = PBXFileReference; path = Config/App.xcconfig; sourceTree = "<group>"; };
+    T = {isa = PBXNativeTarget; name = App; buildConfigurationList = TL; productType = "com.apple.product-type.application"; };
+    PL = {isa = XCConfigurationList; buildConfigurations = (PD); }; TL = {isa = XCConfigurationList; buildConfigurations = (TR, TD); };
+    PD = {isa = XCBuildConfiguration; name = Debug; buildSettings = {FLAGS = "DEBUG $(inherited)"; SDKROOT = iphoneos; }; };
+    TR = {isa = XCBuildConfiguration; name = Release; buildSettings = {FLAGS = NO; }; };
+    TD = {isa = XCBuildConfiguration; name = Debug; baseConfigurationReference = C; buildSettings = {"FLAGS[sdk=iphone*]" = "$(inherited) LAST"; FLAGS = ("$(inherited)", TARGET); }; };
+  }; rootObject = P; }`)
+  expect({ ...readAppTargets(join(folder, 'App.xcodeproj'))[0]!.settings }).toEqual({
+    FLAGS: 'DEBUG FILE PHONE TARGET LAST', NAME: 'My App', VERSION: '2', SDKROOT: 'iphoneos', PROJECT_NAME: 'App', DEVELOPMENT_LANGUAGE: 'en',
+  })
+})
+
 test('explains projects it can’t use', () => {
   expect(() => inspect(folder)).toThrow('No Xcode project found')
   expect(() => inspect(fixture, 'Nope')).toThrow('No app target named Nope. There is: Todo')
@@ -85,5 +117,7 @@ test('the built command works from another folder and leaves the project alone',
   const cli = new URL('../src/cli.ts', import.meta.url).pathname
   expect(execFileSync('node', [cli, 'inspect'], { cwd: folder, encoding: 'utf8' })).toContain('Todo: iOS app, 4 Swift files')
   expect(hash()).toBe(before)
+  writeFileSync(join(folder, 'mobile-on-web.json'), '{ "target": "Other" }')
+  expect(() => execFileSync('node', [cli, 'inspect'], { cwd: folder, encoding: 'utf8', stdio: 'pipe' })).toThrow('No app target named Other')
   expect(readFileSync(join(folder, 'Todo/Unused.swift'), 'utf8')).toContain('not in the app')
 })
