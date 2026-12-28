@@ -1,6 +1,6 @@
 // Everything a build does around the compiler, which is replaced by one that only leaves its files. See build.slow.ts for real ones.
 import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -171,7 +171,8 @@ test('builds over what a stopped build left, and over nothing of the user’s', 
   }
   symlinkSync(folder, join(out, 'site/app/link'))
   expect(() => checkOut(out, app)).toThrow('also has site/app/link')
-  rmSync(join(out, 'site/app/link'))
+  // Not rmSync, which some versions of Node 23 refuse for a link to a folder.
+  unlinkSync(join(out, 'site/app/link'))
   // A demo from before there was a list.
   rmSync(join(out, '.mobile-on-web'))
   await build(app)
