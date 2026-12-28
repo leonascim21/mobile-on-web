@@ -1,0 +1,28 @@
+{
+  "name": "mobile-on-web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Turn an iOS project into a demo that runs in the browser",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "mobile-on-web": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "runtime.lock.json"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
