@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mobile-on-web: put your iPhone app on your website</title>
+<meta name="description" content="A free command-line tool that compiles an iOS app's own Swift code to WebAssembly, so people can try the app in a browser without installing it.">
+<meta property="og:title" content="Put your iPhone app on your website">
+<meta property="og:description" content="mobile-on-web compiles your app's own Swift code to WebAssembly. People try it in the browser, with nothing to install.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#ff4f00">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+  <nav aria-label="Main">
+    <a class="name" href="/">mobile-on-web</a>
+    <a href="#start">Get started</a>
+    <a href="#limits">Limits</a>
+    <a href="https://www.npmjs.com/package/mobile-on-web">npm</a>
+    <a href="https://github.com/leonascim21/mobile-on-web">GitHub</a>
+  </nav>
+  <div class="pitch">
+    <h1>Put your iPhone app on your website</h1>
+    <p>mobile-on-web compiles your app’s own Swift code to run in a browser. People can try the app right on your page, with nothing to install.</p>
+    <div class="cmd"><code>npx mobile-on-web setup</code><button type="button" data-copy="npx mobile-on-web setup">Copy</button></div>
+    <p class="links"><a class="button" href="https://github.com/leonascim21/mobile-on-web">View on GitHub</a><span>Free and open source. You don’t need a Mac or Xcode.</span></p>
+  </div>
+  <figure class="demo" id="demo">
+    <div class="phone">
+      <img src="phone.png" alt="A to-do app on an iPhone, running in the browser" width="430" height="902">
+      <button type="button" id="run">Start the app</button>
+    </div>
+    <figcaption id="caption">A real SwiftUI app. Try it here.</figcaption>
+  </figure>
+</header>
+
+<main>
+<section class="code">
+  <div>
+    <h2>It’s your Swift, not a video</h2>
+    <p>This is the code of the screen in the phone above. It’s ordinary SwiftUI, and nothing in it was written for the web.</p>
+    <p>The official Swift compiler turns it into WebAssembly. Browser versions of SwiftUI and UIKit, from the open-source project <a href="https://github.com/iamcgn/swiftui-web">swiftui-web</a>, take the place of Apple’s.</p>
+    <p><a href="https://github.com/leonascim21/mobile-on-web/tree/main/fixtures/TodoSwiftUI">See the whole sample project</a></p>
+  </div>
+  <pre tabindex="0" aria-label="TodoScreen.swift"><code><b>import</b> SwiftUI
+<b>import</b> TodoKit
+
+<b>struct</b> TodoScreen: View {
+    <b>@Bindable</b> <b>var</b> list: TodoList
+    <b>@State</b> <b>private</b> <b>var</b> draft = <i>""</i>
+
+    <b>var</b> body: <b>some</b> View {
+        NavigationStack {
+            List {
+                Section {
+                    TextField(<i>"New to-do"</i>, text: $draft).onSubmit(add)
+                }
+                Section(Shared.summary(left: list.left)) {
+                    ForEach($list.items) { $item <b>in</b>
+                        Toggle(item.title, isOn: $item.isDone)
+                    }
+                }
+            }
+            .navigationTitle(<i>"To-dos"</i>)
+            .toolbar { Button(<i>"Add"</i>, systemImage: <i>"plus"</i>, action: add).disabled(draft.isEmpty) }
+        }
+    }
+
+    <b>private</b> <b>func</b> add() {
+        <b>guard</b> !draft.isEmpty <b>else</b> { <b>return</b> }
+        withAnimation { list.items.insert(Todo(title: draft), at: 0) }
+        draft = <i>""</i>
+    }
+}</code></pre>
+</section>
+
+<section class="start" id="start">
+  <h2>From Xcode project to web page</h2>
+  <p>You need macOS or Linux, and Node 22 or newer. On Windows, use WSL.</p>
+  <ol>
+    <li><h3>Install the tools, once</h3><div class="cmd"><code>npx mobile-on-web setup</code><button type="button" data-copy="npx mobile-on-web setup">Copy</button></div><p>Downloads the Swift compiler and the browser frameworks. That’s about 1.2 GB, and it asks first.</p></li>
+    <li><h3>Check your app</h3><div class="cmd"><code>npx mobile-on-web inspect ./MyApp</code><button type="button" data-copy="npx mobile-on-web inspect ./MyApp">Copy</button></div><p>Says in a moment what the app uses and what has no browser version yet.</p></li>
+    <li><h3>Build the demo</h3><div class="cmd"><code>npx mobile-on-web build ./MyApp</code><button type="button" data-copy="npx mobile-on-web build ./MyApp">Copy</button></div><p>Compiles the app and tries it once in Chrome. The first build can take over ten minutes. Your project is only read, never changed.</p></li>
+    <li><h3>Look at it</h3><div class="cmd"><code>npx mobile-on-web preview ./MyApp</code><button type="button" data-copy="npx mobile-on-web preview ./MyApp">Copy</button></div><p>Opens the demo on your own computer.</p></li>
+  </ol>
+  <div class="embed">
+    <div><h3>Then add it to your site</h3><p>The demo is a folder of static files. Upload <code>site</code> to any host, and embed it like a video.</p></div>
+    <pre tabindex="0" aria-label="Embed code"><code>&lt;iframe src="https://example.com/site/"
+  title="MyApp" width="460" height="930"
+  loading="lazy" allow="clipboard-write"
+  style="border: 0"&gt;&lt;/iframe&gt;</code></pre>
+  </div>
+</section>
+
+<section class="limits" id="limits">
+  <h2>What works, and what doesn’t yet</h2>
+  <p>This is a young project. Run <code>inspect</code> on your app before you plan around it.</p>
+  <div class="cols">
+    <div><h3>Works</h3><ul>
+      <li>Native iOS apps in Swift, with SwiftUI or UIKit</li>
+      <li>Swift packages that are part of your project</li>
+      <li>Network requests, with answers you save for the demo</li>
+      <li>Opening the demo on a certain screen</li>
+      <li>Replacing a file, such as a login, only in the demo</li>
+    </ul></div>
+    <div><h3>Doesn’t work</h3><ul>
+      <li>Apps with Objective-C, C++ or Metal files</li>
+      <li>Expo and CocoaPods projects</li>
+      <li>Live servers: a demo has no internet connection</li>
+      <li>Notifications, widgets and vibration</li>
+      <li>Storyboards and xib files: what is in them is missing</li>
+    </ul></div>
+  </div>
+  <p>Demos have been tested in Chromium on a desktop computer, but not yet in Safari, in Firefox or on a real phone. Anyone who opens a demo can read what is compiled into it, so keep API keys out. <a href="https://github.com/leonascim21/mobile-on-web#known-limits">Read all the known limits</a></p>
+</section>
+
+<section class="end">
+  <h2>Try it on your app</h2>
+  <p>If something doesn’t build, open an issue with what the command said.</p>
+  <p class="links"><a class="button" href="https://github.com/leonascim21/mobile-on-web">View on GitHub</a><a href="https://github.com/leonascim21/mobile-on-web/issues">Report a problem</a></p>
+</section>
+</main>
+
+<footer>
+  <p>mobile-on-web is made by <a href="https://github.com/leonascim21">Leonardo Do Nascimento</a> and has the <a href="https://github.com/leonascim21/mobile-on-web/blob/main/LICENSE">MIT licence</a>. It builds on <a href="https://github.com/iamcgn/swiftui-web">swiftui-web</a> and <a href="https://www.swift.org">Swift</a>. The demo’s own <a href="demo/NOTICES.txt">licence notices</a>.</p>
+  <p>This project has no connection with Apple. iPhone, SwiftUI, UIKit and Xcode are names of Apple Inc.</p>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>
