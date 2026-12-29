@@ -104,9 +104,9 @@ Any other setting is an error, so a typo doesn't go unnoticed.
 
 ### `overrides`
 
-Replaces a Swift file of the app, or of one of its local packages, in the demo only. This is the way around a login, or code that can't run in a browser.
+Replaces a Swift file of the app, or of one of its packages, in the demo only. This is the way around a login, or code that can't run in a browser.
 
-- On the left is the file's path from the project folder.
+- On the left is the file's path from the project folder. For a package from the web it is the path that messages show, such as `_packages/snapkit/Sources/Constraint.swift`.
 - On the right is your replacement, with its path from the folder `mobile-on-web.json` is in. `null` leaves the file out, which also works for code that isn't Swift, but not for pictures and other resources.
 - Only files that are part of the app can be replaced. You can't add new ones.
 - Keep the replacements outside the folders Xcode compiles, or they end up in the app twice.
@@ -181,7 +181,7 @@ An API can also exist but behave differently from Apple's. The build can't notic
 - **Tools:** `curl`, `tar`, `git` and `python3`. On Linux the Swift compiler also needs [some system libraries](https://www.swift.org/install/linux).
 - **Chrome, Chromium or Edge:** optional, to check the finished demo.
 - **Disk:** about 4 GB after `setup`, and more while it installs. Each app adds about 1 to 2.5 GB of build files in `~/.mobile-on-web/builds`.
-- **Internet:** `setup` downloads about 1.2 GB. The first build of an app also downloads a few Swift packages from GitHub.
+- **Internet:** `setup` downloads about 1.2 GB. The first build of an app also downloads the Swift packages it uses, and a few that every demo needs.
 
 After an update of mobile-on-web, `setup` removes the older browser frameworks it installed. To free more space, delete `~/.mobile-on-web/builds`. The next build then starts from the beginning. To remove everything, delete `~/.mobile-on-web`. Only the Swift compiler's own cache stays, in `~/.cache` on Linux, which other Swift projects use too.
 
@@ -189,6 +189,7 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 
 **What a demo looks like**
 
+- Translations aren't read yet. A text shows its key, or the default text that the code has for it. In most string catalogs the key is the English text.
 - Icons come from [Lucide](https://lucide.dev) and are similar to SF Symbols, not the same. Apple's fonts can't be shipped either, and Apple's font files in a project are left out. Where the visitor's browser can't use Apple's own, text has a similar font: [Inter](https://rsms.me/inter/), or [Open Runde](https://github.com/lauridskern/open-runde) for the rounded design. Its letters are about as wide as on an iPhone, but a line can still break at another word.
 - These two fonts only have Latin letters. Other alphabets use a font of the visitor's device. The rounded one has four weights, from regular to bold, so lighter or heavier text gets the nearest.
 - PDF images in asset catalogs only work when you build on macOS. On Linux they are left out, and `REPORT.md` names them. PNG, JPEG and SVG work on both.
@@ -221,9 +222,13 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 
 - Only native iOS apps. Expo isn't supported yet.
 - Only Swift. Objective-C, C, C++ and Metal files stop the build, unless you leave them out with `null` under `overrides`.
-- Local Swift packages work. Frameworks and libraries that are targets of the Xcode project don't yet: move their code into a local package. Packages from the web don't yet, except for the few that swiftui-web has its own version of, such as SDWebImage. MapLibre is one of them too, but its maps stay empty, because the demo's page doesn't load anything from other sites. CocoaPods aren't supported.
+- Swift packages work, both local ones and those from the web, with C code and macros in them. The build uses the versions in the project's `Package.resolved`. Without that file it chooses versions as Xcode would, and the report says so. What it can't use is code in Objective-C and finished binaries, which some packages are made of. It then stops and says which package it is, and where the app uses it. Code that an app keeps behind `#if canImport` for such a package is left out instead, and the report says so.
+- Firebase's core, analytics, crash reports, messaging and remote config are simulated: nothing is sent, and remote config has the app's default values. Its other parts, such as sign-in and Firestore, can't be built.
+- SwiftUI's views have no UIKit views behind them here. A package that looks for those, such as SwiftUI Introspect, builds but finds none, so what the app does with them doesn't happen.
+- For a few packages swiftui-web has its own version, such as SDWebImage. MapLibre is one of them, but its maps stay empty, because the demo's page doesn't load anything from other sites.
+- Frameworks and libraries that are targets of the Xcode project don't work yet: move their code into a local package. CocoaPods aren't supported.
 - Storyboards, xib files, Core Data models and Siri intent definitions aren't compiled, so what is in them is missing. `inspect` and `REPORT.md` name them.
-- The app is built with its Debug settings, and code for the simulator is included. It finds the values of its `Info.plist` as on a phone, except for dates, data and what only iOS itself needs, such as the launch screen and the orientations. The device it runs on says it is an iPhone 17 Pro.
+- The app is built with its Debug settings, and code for the simulator is included. It finds the values of its `Info.plist` as on a phone, except for dates, data and what only iOS itself needs, such as the launch screen and the orientations. The device it runs on says it is an iPhone 17 Pro with iOS 26.
 
 **Where it has been tested**
 

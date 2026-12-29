@@ -18,6 +18,8 @@ export function home() {
     sdkName: `swift-${swift}-RELEASE_wasm`,
     sdk: join(root, 'sdks', `swift-${swift}-RELEASE_wasm.artifactbundle`),
     frameworks: join(root, 'swiftui-web', `${swiftuiWeb.commit.slice(0, 12)}-${patched}`),
+    /** Swift packages from the web, each at one commit. */
+    packages: join(root, 'packages'),
     builds: process.env.MOBILE_ON_WEB_TEST_BUILDS ?? join(root, 'builds'),
     /** For `swift package`, which otherwise keeps its downloads in a folder that all Swift projects share. */
     packageOptions: [

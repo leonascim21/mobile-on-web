@@ -1,4 +1,6 @@
 import { blank } from '../swift.ts'
+import { endOf } from './edits.ts'
+import { classBound } from './optional.ts'
 
 /**
  * An app's Swift file as an iPhone would compile it. The web SDK says no to every `os(...)`, so
@@ -8,15 +10,31 @@ import { blank } from '../swift.ts'
  * The rules are those of swiftui-web's scripts/ios-conditions.py, plus the simulator: code an app
  * keeps for the simulator is there because the hardware is missing, which is true here as well.
  */
-export function asOnPhone(original: string): string {
+export const asOnPhone = (original: string): string => answered(original, true)
+/** The same for code that asks what system it is on because of the C library it uses: that is the web's. */
+export const asOnWeb = (original: string): string => answered(original, false)
+
+/** A Package.swift as a Mac reads it, wherever this runs. */
+export function asOnMac(original: string): string {
+  const masked = blank(original).split('\n')
+  return original.split('\n').map((line, index) => /^\s*#\s*(?:if|elseif)\b/.test(masked[index]!)
+    ? replaceCode(line, masked[index]!, [[/\bos\(\s*macOS\s*\)/g, 'true'], [/\bos\(\s*(?!macOS\b)\w+\s*\)/g, 'false'],
+      [/\bcanImport\(\s*(?:Darwin|ObjectiveC|AppKit)\s*\)/g, 'true'], [/\bcanImport\(\s*(?:Glibc|Musl|Android|FoundationNetworking)\s*\)/g, 'false']]) : line).join('\n')
+}
+
+function answered(original: string, onPhone: boolean): string {
   const source = withoutObjectiveC(original)
   const masked = blank(source).split('\n'), hasDarwin = masked.some(line => /^\s*(?:@\w+\s+)*(?:\w+\s+)?import\s+(?:\w+\s+)?Darwin\b/.test(line))
   const result = source.split('\n').map((line, index) => {
     const code = masked[index]!
     if (/^\s*#\s*(?:if|elseif)\b/.test(code)) {
-      const rules: [RegExp, string][] = [[/\bos\(\s*iOS\s*\)|\btargetEnvironment\(\s*simulator\s*\)/g, 'true']]
+      const rules: [RegExp, string][] = onPhone ? [[/\bos\(\s*iOS\s*\)|\btargetEnvironment\(\s*simulator\s*\)|\bcanImport\(\s*Darwin\s*\)/g, 'true'],
+        // The C libraries of other systems, which the web SDK has parts of.
+        [/\bcanImport\(\s*(?:Glibc|Musl|Bionic|Android|WinSDK|CRT|wasi_pthread|WASILibc)\s*\)/g, 'false']]
+        // There is a module of that name, so that a C function an iPhone has can be found.
+        : [[/\bcanImport\(\s*Darwin\s*\)/g, 'false']]
       // Asked for what came with Xcode 27: the browser's frameworks are those of iOS 26.
-      rules.push([/\bcompiler\(\s*>=\s*6\.(?:[4-9]|\d\d)[\d.]*\s*\)/g, 'false'], [/\bcompiler\(\s*<\s*6\.(?:[4-9]|\d\d)[\d.]*\s*\)/g, 'true'])
+      if (onPhone) rules.push([/\bcompiler\(\s*>=\s*6\.(?:[4-9]|\d\d)[\d.]*\s*\)/g, 'false'], [/\bcompiler\(\s*<\s*6\.(?:[4-9]|\d\d)[\d.]*\s*\)/g, 'true'])
       // This guard is about another Foundation than the one here, which has what it hides.
       if (/\bcanImport\(\s*Foundation\s*\)|\bFoundationNetworking\b/.test(code)) rules.push([/\bos\(\s*WASI\s*\)/g, 'false'])
       return replaceCode(line, code, rules)
@@ -24,16 +42,31 @@ export function asOnPhone(original: string): string {
     // An iPhone has Foundation whole.
     return replaceCode(line, code, /^\s*(?:@\w+\s+)*(?:\w+\s+)?import\s/.test(code)
       // The browser's modules have no modules inside them: what is in Apple's is in the whole.
-      ? [[/\bFoundation(?:Essentials|Internationalization)\b/g, 'Foundation'], [/(?<=\bimport\s+\w+)\.[\w.]+/g, '']]
+      ? [[/\bFoundation(?:Essentials|Internationalization)\b|\bObjectiveC\b/g, 'Foundation'], [/(?<=\bimport\s+\w+)\.[\w.]+/g, '']]
       : [[/\bFoundation(?:Essentials|Internationalization)\.(?=[A-Za-z_])/g, 'Foundation.'],
+        // A price from the App Store is an `NSDecimalNumber`, which only Objective-C turns into a `Decimal`.
+        [/(?<![\w.?!)\]])(?=[^\W\d])(?<!\b(?:let|var|is)\s+)(?:\w+(?:\([^()]*\))?[?!]?\.)*\w+(?:\([^()]*\))?\s+as\s+Decimal\b\??(?![\w.])|(?<=\))\s+as\s+Decimal\b(?![\w.?])/g, (text: string) => `${text.replace(/\s+as\s+Decimal\??$/, '')}._decimal`],
+        // What a class is called, which any NSObject says of itself.
+        [/\btype\(of:\s*\w+\s*\)\.description\(\)/g, (text: string) => `String(reflecting: ${text.replace(/\.description\(\)$/, '')})`],
+        // A text or a number is no object here, as in the defaults of Firebase's remote config: ["greeting": "Hello" as NSObject].
+        [/\bNSObject\b(?:(?!\s*:)(?<=(?:"|(?<!\w)\d[\d._]*|\b(?:true|false))\s+as\s+NSObject)|(?=\s*\])(?<=\[\s*String\s*:\s*NSObject))/g, 'Any'],
+        // In a browser every version is new enough, but the frameworks there are those of iOS 26, and so is the version they give.
+        [/#available\([^()]*\biOS\s+(?:2[7-9]|[3-9]\d|\d{3,})\b[^()]*\)/g, 'false'], [/#unavailable\([^()]*\biOS\s+(?:2[7-9]|[3-9]\d|\d{3,})\b[^()]*\)/g, 'true'],
+        // There is one process to know about, and only Foundation itself makes what knows about it here.
+        [/\bProcessInfo\(\)/g, 'ProcessInfo.processInfo'],
+        // A place in a file is a number on an iPhone, and a structure in the web's C library.
+        [/\bfpos_t\b/g, 'Int64'],
         // The C library's name, as in `Darwin.open(…)`: Foundation brings it, so a file may not import it by name.
         ...(hasDarwin ? [] : [[/(?<![.\w])Darwin\.(?=[a-z_])/g, 'Foundation.'] as [RegExp, string]]),
+        // Types the browser's C library and Foundation have in another form.
+        [/\bUnsafeMutablePointer<\s*FILE\s*>/g, 'OpaquePointer'], [/\bUnmanaged<\s*CFString\s*>/g, 'Unmanaged<AnyObject>'],
         // `Double(1 << 53)` counts in `Int`, which has 32 bits in a browser: it would quietly be zero.
         [/\b\d+(?=\s*<<\s*(?:3[1-9]|[45]\d|6[0-3])\s*(?:\)\s*)?(?:[-+]\s*\d+\s*)?\))(?<=\b(?:Double|Float|CGFloat|TimeInterval|U?Int64)\(\s*(?:\(\s*)?\d+)/g, 'Int64($&)']])
   }).join('\n')
-  // SwiftUI and UIKit bring Foundation on an iPhone. Here Swift turns an error into an `NSError` only when it is imported by
-  // name, and the C library is found through that name as well. An import may stand last, where no line moves.
-  const needsFoundation = masked.some(line => /\bas[?!]?\s+NSError\b|(?<![.\w])Foundation\./.test(line) || !hasDarwin && /(?<![.\w])Darwin\.(?=[a-z_])/.test(line))
+  // SwiftUI and UIKit bring Foundation on an iPhone, and here UIKit only brings a part of it. Swift turns an error into an
+  // `NSError` only when it is imported by name, and the C library is found through that name as well. An import may stand
+  // last, where no line moves.
+  const needsFoundation = masked.some(line => /^\s*(?:@\w+\s+)*(?:\w+\s+)?import\s+UIKit\b|\bas[?!]?\s+NSError\b|(?<![.\w])Foundation\./.test(line) || !hasDarwin && /(?<![.\w])Darwin\.(?=[a-z_])/.test(line))
   return needsFoundation && !masked.some(line => /^\s*(?:@\w+\s+)*(?:\w+\s+)?import\s+Foundation\b/.test(line)) ? `${result}\nimport Foundation\n` : result
 }
 
@@ -43,13 +76,17 @@ export function asOnPhone(original: string): string {
  * the browser's UIKit calls. Anything else that needs the runtime stays, for the compiler to refuse.
  */
 export function withoutObjectiveC(source: string): string {
-  if (!/@objc|#selector|@IB|#keyPath/.test(source)) return source
+  if (!/@objc|#selector|@IB|#keyPath|@NSManaged/.test(source)) return source
   const code = blank(source)
   const changes: { at: number, length: number, text: string }[] = []
   for (const match of code.matchAll(/@objc(?:Members)?\b(?:[ \t]*\([\w:]*\))?|@IB(?:Action|Inspectable|Designable)\b/g)) {
     // An optional requirement only exists in Objective-C.
-    if (/^\s*(?:\w+\s+)*(?:protocol|optional)\b/.test(code.slice(match.index + match[0].length))) continue
+    const next = /^\s*(?:@\w+\s+)*(?:\w+\s+)*(protocol|optional)\b/.exec(code.slice(match.index + match[0].length)), open = code.indexOf('{', match.index)
+    if (next && (next[1] === 'optional' || open < 0 || /\boptional\b/.test(code.slice(open, endOf(code, open))))) continue
     changes.push({ at: match.index, length: match[0].length, text: ' '.repeat(match[0].length) })
+    // Only classes have an Objective-C protocol, so one can be held weakly.
+    const bound = next && classBound(code.slice(match.index, open))
+    if (bound) changes.push({ at: match.index + bound.at, length: 0, text: bound.text })
   }
   for (const match of code.matchAll(/#selector\(\s*(?:self\.)?((?:\w+\.)*)(\w+)(\([\w:]*\))?\s*\)/g)) {
     const [all, path, name, labels = ''] = match as unknown as [string, string, string, string | undefined]
@@ -65,8 +102,30 @@ export function withoutObjectiveC(source: string): string {
     const path = names.slice(first).map(name => (/^(?:CA|UI)[A-Z]/.test(names[0]!) ? name.replace(/^is([A-Z])/, (_, letter: string) => letter.toLowerCase()) : name)).join('.')
     changes.push({ at: match.index, length: match[0].length, text: JSON.stringify(path) })
   }
+  // A layer's own property, whose value Core Animation keeps so that it can animate it.
+  for (const match of code.matchAll(/@NSManaged\s+((?:(?:public|open|internal|private|fileprivate)\s+)?)var\s+(\w+)\s*:\s*([\w.<>[\] ]+[?!]?)/g)) {
+    if (!/\bclass\s+\w+\s*:[^{]*\bCA\w*Layer\b[^{]*$/.test(headAround(code, match.index))) continue
+    const [all, access, name, type] = match as unknown as [string, string, string, string]
+    changes.push({ at: match.index, length: all.length, text: `${access}var ${name}: ${type.trim()} { get { _ownValue("${name}") } set { _setOwnValue(newValue, "${name}") } }` })
+  }
   for (const { at, length, text } of changes.sort((a, b) => b.at - a.at)) source = source.slice(0, at) + text + source.slice(at + length)
   return source
+}
+
+/** What stands before the brace a place in blanked code is inside of. */
+function headAround(code: string, at: number): string {
+  let depth = 0
+  for (let i = at - 1; i >= 0; i--) {
+    if (code[i] === '}') depth++
+    else if (code[i] === '{' && depth-- === 0) return code.slice(Math.max(code.lastIndexOf('{', i - 1), code.lastIndexOf('}', i - 1)) + 1, i)
+  }
+  return ''
+}
+
+/** Takes away the word that has Interface Builder fill a property. */
+export const withoutOutlets = (source: string): string => {
+  const code = blank(source)
+  return source.replace(/@IB(?:Outlet|SegueAction)\b/g, (word, at: number) => code.startsWith(word, at) ? ' '.repeat(word.length) : word)
 }
 
 /** `move(_:with:)` as Objective-C writes it: `move:with:`. */
@@ -90,8 +149,11 @@ function typeAround(code: string, at: number): string | undefined {
 }
 
 /** Replaces in a line only what is code. */
-function replaceCode(line: string, code: string, rules: [RegExp, string][]): string {
+function replaceCode(line: string, code: string, rules: [RegExp, string | ((text: string) => string)][]): string {
   const changes = rules.flatMap(([pattern, text]) => [...code.matchAll(pattern)].map(match => ({ at: match.index, length: match[0].length, text })))
-  for (const { at, length, text } of changes.sort((a, b) => b.at - a.at)) line = line.slice(0, at) + text.replace('$&', line.slice(at, at + length)) + line.slice(at + length)
+  for (const { at, length, text } of changes.sort((a, b) => b.at - a.at)) {
+    const was = line.slice(at, at + length)
+    line = line.slice(0, at) + (typeof text === 'string' ? text.replace('$&', was) : text(was)) + line.slice(at + length)
+  }
   return line
 }

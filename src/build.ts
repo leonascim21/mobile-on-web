@@ -6,20 +6,23 @@ import { findChrome, tryOut, type Check } from './chrome.ts'
 import { type Config, readConfig } from './config.ts'
 import { checkOut, swapIn } from './demo.ts'
 import { explain } from './diagnostics.ts'
-import { modulesFor, placeOf, type Source } from './generate/modules.ts'
+import { type Gone, modulesFor, nameInSwift, placeOf, type Source } from './generate/modules.ts'
+import { compiledLines, inSdk, isGiven } from './generate/conditions.ts'
 import { manifest, traitsFor, usesRounded } from './generate/package.ts'
-import { asOnPhone } from './generate/source.ts'
+import { asOnPhone, asOnWeb } from './generate/source.ts'
+import { choosePins, type Wanted } from './generate/web.ts'
 import { overflowsIn, widen } from './generate/wide.ts'
 import { home } from './home.ts'
-import { describeMissing, inspect, type Report } from './inspect.ts'
+import { describeMissing, describePlaces, inspect, type Missing, type Place, type Report } from './inspect.ts'
 import { serve } from './preview.ts'
 import { count, notices, reportFor } from './report.ts'
 import { CommandError, run } from './run.ts'
-import { simulated } from './runtime.ts'
+import { available, simulated } from './runtime.ts'
 import { isSetUp } from './setup.ts'
 import { readSound, type Sound, soundKinds } from './sound/files.ts'
-import { blank } from './swift.ts'
+import { blank, importedModule } from './swift.ts'
 import { infoFor } from './xcode/info.ts'
+import { findResolved, readPins } from './xcode/pins.ts'
 
 export interface BuildOptions {
   target?: string
@@ -111,7 +114,8 @@ function writePackage(folder: string, modules: Source[]) {
   const { frameworks } = home()
   const files = new Map<string, string | Uint8Array>()
   for (const module of modules) for (const [name, content] of module.files) {
-    files.set(join(module.name, name), typeof content === 'string' && name.endsWith('.swift') ? asOnPhone(content) : content)
+    const isCode = typeof content === 'string' && name.endsWith('.swift') && module.kind !== 'macro' && module.platform !== 'computer'
+    files.set(join(module.name, name), isCode ? (module.platform === 'web' ? asOnWeb : asOnPhone)(content) : content)
   }
   // What a build before this one had to widen, so that it doesn't have to fail first again.
   const widened = Object.entries(readWidened(folder)).filter(([name, { hash }]) => typeof files.get(name) === 'string' && hashOf(files.get(name) as string) === hash)
@@ -204,6 +208,36 @@ export function leftOut(output: string): string[] {
  */
 const copy = (from: string, to: string) => cpSync(realpathSync(from), to, { recursive: true, dereference: true, filter: path => existsSync(path) })
 
+const isText = /\.(?:xcstrings|strings|stringsdict)$/
+
+/** The pictures, colors and data of packages that the demo shows another one for, because all of its catalogs become one. */
+export function takenNames(staged: string, modules: Pick<Source, 'name' | 'from'>[]): string[] {
+  const lost: string[] = [], seen = new Map<string, string>()
+  const own = existsSync(join(staged, '3-app')) ? [['', '3-app']] : []
+  // From the last to the first, as the last one counts.
+  const places = [...own, ...['2-own', '1-web'].flatMap(kind => modules.filter(one => existsSync(join(staged, kind, one.name))).map(one => [one.name, join(kind, one.name)]).sort(([a], [b]) => (a! < b! ? 1 : -1)))]
+  for (const [module, place] of places) {
+    const mine = new Map<string, string>()
+    for (const name of readdirSync(join(staged, place!), { recursive: true, encoding: 'utf8' }).sort()) {
+      if (!/\.xcassets\/.*\.(?:imageset|colorset|dataset)$/.test(name)) continue
+      // A folder is only part of the name if it says so.
+      const inside = name.slice(name.indexOf('.xcassets/') + 10).split('/')
+      const set = inside.filter((_, index) => index === inside.length - 1 || isNamespace(join(staged, place!, name, ...inside.slice(index + 1).map(() => '..')))).join('/')
+      mine.set(set, hashOf(contentOf(join(staged, place!, name))))
+    }
+    for (const [set, content] of mine) {
+      if (!seen.has(set)) seen.set(set, content)
+      else if (seen.get(set) !== content) lost.push(`\`${set}\` of ${module} is missing: there is another one with that name.`)
+    }
+  }
+  return lost
+}
+const isNamespace = (folder: string) => {
+  const contents = join(folder, 'Contents.json')
+  return existsSync(contents) && /"provides-namespace"\s*:\s*true/.test(readFileSync(contents, 'utf8'))
+}
+const contentOf = (folder: string) => readdirSync(folder).sort().map(name => `${name}\0${statSync(join(folder, name)).isFile() ? readFileSync(join(folder, name), 'base64') : ''}\0`).join('')
+
 /** Puts pictures, colors, fonts, texts and loose files where the browser frameworks look for them. */
 async function addResources(report: Report, modules: Source[], work: string, out: string, fast: boolean) {
   const { frameworks } = home()
@@ -214,18 +248,34 @@ async function addResources(report: Report, modules: Source[], work: string, out
   const byTool = new Set(['.xcassets', '.ttf', '.otf', '.ttc', '.xcstrings', '.strings', '.stringsdict', '.lproj'])
   for (const path of report.target.resources) {
     const from = join(report.base, path)
-    if (byTool.has(extname(path))) copy(from, join(staged, path.replaceAll('../', '_up/')))
+    // Where two pictures have one name the last one counts, and the script goes by the name of the folder.
+    if (byTool.has(extname(path))) copy(from, join(staged, '3-app', path.replaceAll('../', '_up/')))
     // Xcode puts loose files at the top of the app, whatever folder they were in.
     if (!['.xcassets', '.xcstrings'].includes(extname(path))) copy(from, join(out, basename(path)))
   }
   for (const module of modules) for (const name of module.files.keys()) {
-    if (name.includes('.xcassets/') || name.endsWith('.xcstrings')) cpSync(join(work, 'package/Sources', module.name, name), join(staged, module.name, name))
+    const kind = /\.xcassets\//.test(name) ? module.from ? '1-web' : '2-own' : undefined
+    // The languages of a demo are those of the app, whatever a package from the web speaks.
+    if (kind || !module.from && isText.test(name)) cpSync(join(work, 'package/Sources', module.name, name), join(staged, kind ?? '4-texts', module.name, name))
   }
+  const lost = takenNames(staged, modules)
   const products = join(work, 'package/.build/out/Products', `${fast ? 'Debug' : 'Release'}-webassembly-wasm32`)
-  for (const name of readdirSync(products).filter(name => /^Demo_.+\.bundle$/.test(name))) {
-    cpSync(join(products, name), out, { recursive: true, filter: from => !/\.(xcassets|xcstrings)$|\/Info\.plist$/.test(from) })
+  // A bundle of a package that the app had in an earlier build can still be there.
+  for (const { name } of modules) {
+    const bundle = join(products, `Demo_${name}.bundle`)
+    if (!existsSync(bundle)) continue
+    cpSync(bundle, out, {
+      recursive: true, filter: (from, to) => {
+        if (/\.(xcassets|xcstrings)$|\/(?:Info\.plist|PrivacyInfo\.xcprivacy)$/.test(from)) return false
+        if (statSync(from).isDirectory() || !existsSync(to)) return true
+        // All files of a demo are in one place, and there the app's own come first.
+        // Texts in other languages aren't read yet, wherever they are.
+        if (!isText.test(from) && !readFileSync(from).equals(readFileSync(to))) lost.push(`\`${relative(bundle, from)}\` of ${name} is missing: there is another file with that name.`)
+        return false
+      },
+    })
   }
-  const lost = leftOut(await run('python3', ['-I', join(frameworks, 'scripts/assets.py'), staged, '--js', join(out, 'manifest.js'), '--out', out]))
+  lost.push(...leftOut(await run('python3', ['-I', join(frameworks, 'scripts/assets.py'), staged, '--js', join(out, 'manifest.js'), '--out', out])))
   cpSync(join(frameworks, 'Fixtures/Goldens/symbol/metrics-full.txt'), join(out, 'symbol-metrics.txt'))
   // Apple's licence doesn't allow publishing its fonts.
   await run('python3', ['-I', join(frameworks, 'scripts/check-fonts.py'), '--remove', out])
@@ -240,6 +290,9 @@ async function addResources(report: Report, modules: Source[], work: string, out
 }
 
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
+
+/** The packages from the web that are in an app. */
+const packagesIn = (modules: Source[]) => [...new Map(modules.flatMap(({ from }) => from ? [[from.identity, from] as const] : [])).values()].sort((a, b) => (a.identity < b.identity ? -1 : 1))
 
 /** Goes into the addresses of a demo's files, so that a browser never mixes those of two builds. */
 export function versionOf(folder: string): string {
@@ -282,18 +335,56 @@ function writePage(site: string, name: string, product: string, config: Config, 
  * Stops at what can't be compiled anyway, unless it is replaced or left out. The report only has an
  * approximate reading of local packages, so the modules that a build found win over it.
  */
-export function checkCode(report: Report, { overrides }: Config, modules?: Source[]) {
+export function checkCode(report: Report, { overrides }: Config, modules?: Source[], gone: Gone = new Map()) {
   const changed = new Map([...overrides].map(([path, file]) => [join(path), file]))
   // Resources are in there as bytes.
   const files = modules && new Set(modules.flatMap(module => [...module.files].filter(([, content]) => typeof content === 'string').map(([place]) => place)))
   const isBuilt = (file: string) => !files || files.has(placeOf(resolve(report.root, file), report.base))
-  const missing = report.missing.filter(one => !modules?.some(module => module.name === one.module))
+  const missing = report.missing.filter(one => !modules?.some(module => nameInSwift(module.name) === one.module))
     .map(one => ({ ...one, places: one.places.filter(place => !changed.has(place.file) && isBuilt(place.file)) })).filter(one => one.places.length)
+  const lost = missing.filter(one => gone.has(one.module))
+  if (lost.length) {
+    throw new Error(['The app uses packages that can’t be built for a browser:', ...lost.flatMap(({ module, places }) => [`  ${module}: ${gone.get(module)}`, ...describePlaces(places)]),
+      'Replace these files with ones that do without it, under "overrides" in mobile-on-web.json.'].join('\n'))
+  }
   if (missing.length) throw new Error(describeMissing(missing, 'The app uses frameworks with no browser version yet:').join('\n'))
+  const inPackages = modules && missingInPackages(modules)
+  if (inPackages?.length) {
+    const lines = inPackages.flatMap(({ module, places }) => [`  ${module}${gone.has(module) ? `: ${gone.get(module)}` : ''}`, ...describePlaces(places)])
+    throw new Error(['Packages the app uses need what has no browser version yet:', ...lines,
+      'These files can be replaced as well, or left out with null, under "overrides" in mobile-on-web.json.'].join('\n'))
+  }
   const other = report.otherLanguages.filter(file => changed.get(file) !== null && isBuilt(file))
   if (other.length) {
     throw new Error(['Only Swift can be built yet. The app also has:', ...other.slice(0, 10).map(file => `  ${file}`), ...(other.length > 10 ? [`  and ${other.length - 10} more`] : []),
       'What the app can do without can be left out with null, under "overrides" in mobile-on-web.json.'].join('\n'))
+  }
+}
+
+/** What code of packages from the web imports that isn't there. */
+function missingInPackages(modules: Source[]): Missing[] {
+  const own = new Set(modules.map(module => nameInSwift(module.name))), found = new Map<string, Place[]>()
+  for (const { from, kind, platform, files, settings } of modules) {
+    if (!from || kind !== 'swift' || platform === 'computer') continue
+    const flags = new Set(['SWIFT_PACKAGE', ...settings.flatMap(one => /^\.define\("(\w+)"\)$/.exec(one)?.[1] ?? [])])
+    for (const [file, content] of files) if (typeof content === 'string' && file.endsWith('.swift')) {
+      const lines = blank((platform === 'web' ? asOnWeb : asOnPhone)(content)).split('\n')
+      const isCompiled = compiledLines(lines, flags, module => own.has(module))
+      lines.forEach((line, index) => {
+        const module = isCompiled[index] === true ? importedModule(line) : undefined
+        if (module && !own.has(module) && !available.has(module) && !inSdk.test(module) && !isGiven(module)) found.set(module, [...found.get(module) ?? [], { file, line: index + 1 }])
+      })
+    }
+  }
+  return [...found].map(([module, places]) => ({ module, places })).sort((a, b) => (a.module < b.module ? -1 : 1))
+}
+
+export function pinsIn(file: string) {
+  try {
+    return readPins(readFileSync(file, 'utf8'))
+  } catch (error) {
+    // Mostly because two branches changed it and nobody chose between them.
+    throw new Error(`${relative(process.cwd(), file)} can’t be read: ${(error as Error).message}. Open the project in Xcode once, so that it writes the file again.`)
   }
 }
 
@@ -303,8 +394,6 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
   const config = readConfig(root, options.config)
   const report = inspect(root, options.target ?? config.target)
   const { target } = report
-  const modules = await modulesFor(report, config.overrides, home().swift)
-  checkCode(report, config, modules)
   const out = resolve(options.out ?? join(root, '..', `${basename(root)}-web`))
   checkOut(out, root)
 
@@ -313,17 +402,24 @@ export async function build(folder: string, options: BuildOptions = {}): Promise
   mkdirSync(pack, { recursive: true })
   const unlock = lock(work)
   try {
-    return await make({ root, report, modules, config, work, pack, out, fast, started })
+    const { swift } = home(), resolved = findResolved(report.xcodeproj, root), gone: Gone = new Map()
+    const choose = async (inside: Wanted[][]) => resolved ? pinsIn(resolved) : choosePins(target.remotePackages, inside, join(work, 'versions'), swift)
+    const modules = await modulesFor(report, config.overrides, swift, choose, gone)
+    checkCode(report, config, modules, gone)
+    return await make({ root, report, modules, config, work, pack, out, fast, started, chosen: !resolved, gone })
   } finally {
     unlock()
   }
 }
 
-interface Making { root: string, report: Report, modules: Source[], config: Config, work: string, pack: string, out: string, fast: boolean, started: number }
+/** What code can ask for with `#if canImport`, and then do without. Other uses stop the build. */
+export const notThere = (gone: Gone) => [...gone].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, why]) => `\`${name}\` isn’t in the demo: ${why}. Code that asks for it with \`#if canImport\` is left out.`)
 
-async function make({ root, report, modules, config, work, pack, out, fast, started }: Making): Promise<{ out: string, check?: Check }> {
-  const { target } = report
-  console.log(`Building ${target.name} (${count(report.swiftFiles.length)}). The first build of an app takes a while.`)
+interface Making { root: string, report: Report, modules: Source[], config: Config, work: string, pack: string, out: string, fast: boolean, started: number, chosen: boolean, gone: Gone }
+
+async function make({ root, report, modules, config, work, pack, out, fast, started, chosen, gone }: Making): Promise<{ out: string, check?: Check }> {
+  const { target } = report, packages = packagesIn(modules)
+  console.log(`Building ${target.name} (${count(report.swiftFiles.length)}${packages.length ? `, and ${packages.length} package${packages.length > 1 ? 's' : ''} from the web` : ''}). The first build of an app takes a while.`)
   const product = modules.find(module => module.isApp)!.name
   writePackage(pack, modules)
   const compiled = await compile(pack, product, fast)
@@ -342,7 +438,7 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
   const { sounds, lost } = await addResources(report, modules, work, join(app, 'assets'), fast)
   const name = config.name ?? (target.settings.INFOPLIST_KEY_CFBundleDisplayName?.match(/^[^$]+$/)?.[0] || target.name)
   const bytes = writePage(site, name, product, config, sounds, usesRounded(codeOf(modules)))
-  writeFileSync(join(site, 'NOTICES.txt'), notices(home().frameworks, join(pack, '.build/checkouts'), dirname(wasi)))
+  writeFileSync(join(site, 'NOTICES.txt'), notices(home().frameworks, join(pack, '.build/checkouts'), dirname(wasi), packages))
   writeFileSync(join(next, 'embed.html'), readFileSync(new URL('embed.html', shell), 'utf8').replaceAll('{{name}}', () => escape(name)))
 
   const chrome = findChrome()
@@ -361,9 +457,9 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
     }
   }
   writeFileSync(join(next, 'REPORT.md'), reportFor({
-    name, report, config, bytes, lost, cut: cutIn(pack), wasm: readFileSync(join(app, `${product}.wasm`)), fast, check,
+    name, report, config, bytes, packages, chosen, lost: [...notThere(gone), ...lost, ...modules.flatMap(module => module.lost ?? [])], cut: cutIn(pack), wasm: readFileSync(join(app, `${product}.wasm`)), fast, check,
     unchecked: unchecked?.split('\n')[0]!.replace(/:$/, ''),
-    simulated: [...new Set(modules.flatMap(module => module.imports))].filter(one => simulated.has(one)).sort(),
+    simulated: [...new Set([...modules.flatMap(module => module.imports).filter(one => simulated.has(one)), ...modules.filter(module => module.isPretended && module.name !== 'Firebase').map(module => module.name)])].sort(),
   }))
   checkOut(out, root) // Again, because a build is long enough to put something there.
   swapIn(next, out)

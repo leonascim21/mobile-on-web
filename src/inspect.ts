@@ -1,21 +1,27 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, extname, join, relative, resolve } from 'node:path'
-import { compiledLines } from './generate/conditions.ts'
+import { compiledLines, isGiven } from './generate/conditions.ts'
 import { conditionsOf } from './generate/package.ts'
 import { asOnPhone } from './generate/source.ts'
 import { available, simulated } from './runtime.ts'
 import { blank, importedModule } from './swift.ts'
 import { textsIn, withoutUnknown } from './xcode/info.ts'
 import { targetsFor } from './xcode/package.ts'
+import { apple } from './apple.ts'
+import { findResolved, publicUrl } from './xcode/pins.ts'
 import { type AppTarget, compiled, findXcodeproj, readAppTargets } from './xcode/project.ts'
 import { everySetting, expand, moduleNameOf } from './xcode/settings.ts'
 
 export interface Place { file: string, line: number }
-/** A module with no browser version. `inProject` when it isn't Apple's but another target of the project. */
-export interface Missing { module: string, places: Place[], inProject?: true }
+/**
+ * A module with no browser version. `inProject` when it isn't Apple's but another target of the project, `fromWeb` when it
+ * looks like it is from a package, which only a build downloads.
+ */
+export interface Missing { module: string, places: Place[], inProject?: true, fromWeb?: true }
 export interface Report {
   kind: 'ios'
   root: string
+  xcodeproj: string
   /** The folder the Xcode project is in, which its paths start from. */
   base: string
   target: AppTarget
@@ -80,17 +86,19 @@ export function inspect(folder: string, wanted?: string): Report {
 
   const base = resolve(xcodeproj, '..')
   const { targets: packageTargets, unknown } = targetsFor(target.localPackages.map(path => join(base, path)), target.products)
-  const unsure = target.localPackages.length ? unknown.filter(name => !available.has(name) && !target.webProducts.includes(name)) : []
+  const unsure = target.localPackages.length ? unknown.filter(name => !available.has(name) && !target.webProducts.some(one => one.name === name)) : []
   const appCode = new Set(target.sources.map(file => join(base, file)))
   const code = [...appCode, ...packageTargets.flatMap(one => codeUnder(one.folder, one.skipped))].sort()
   const files = code.filter(file => extname(file) === '.swift')
 
   const own = new Set([target.name, moduleNameOf(target.name, target.settings), ...packageTargets.map(one => one.name)])
   const flags = new Set(conditionsOf(target.settings))
+  const usesWeb = target.remotePackages.length > 0 || findResolved(xcodeproj, root) !== undefined
+  const isFromWeb = (module: string) => usesWeb && !apple.has(module) && !target.otherModules.includes(module)
   const imports = new Map<string, Place[]>()
   const secretIn = (text: string) => secrets.find(([, pattern]) => pattern.test(text))?.[0]
   const report: Report = {
-    kind: 'ios', root, base, target, swiftFiles: files.map(file => relative(root, file)), swiftBytes: 0, imports: [], missing: [],
+    kind: 'ios', root, xcodeproj, base, target, swiftFiles: files.map(file => relative(root, file)), swiftBytes: 0, imports: [], missing: [],
     objectiveC: [], secrets: [], unsure,
     packageTargets: packageTargets.map(one => ({ name: one.name, folder: relative(root, one.folder) })),
     otherLanguages: code.filter(file => extname(file) !== '.swift').map(file => relative(root, file)),
@@ -102,12 +110,12 @@ export function inspect(folder: string, wanted?: string): Report {
     const original = source.split('\n')
     const left = blank(asOnPhone(source)).split('\n')
     // Of a package's own flags nothing is known here.
-    const isCompiled = compiledLines(left, appCode.has(path) ? flags : new Set(), module => own.has(module) || unsure.length > 0)
+    const isCompiled = compiledLines(left, appCode.has(path) ? flags : new Set(), module => own.has(module) || unsure.length > 0 || isFromWeb(module))
     blank(source).split('\n').forEach((code, index) => {
       const place = { file, line: index + 1 }
       const module = isCompiled[index] === false ? undefined : importedModule(code)
       // Where only the compiler can say whether a line counts, it also has to say whether the module is there.
-      if (module && !own.has(module)) imports.set(module, [...imports.get(module) ?? [], ...isCompiled[index] ? [place] : []])
+      if (module && !own.has(module) && !isGiven(module)) imports.set(module, [...imports.get(module) ?? [], ...isCompiled[index] ? [place] : []])
       if (isCompiled[index] !== false && /@objc\b|@objcMembers\b|#selector\b|#keyPath\b|\bNSClassFromString\b/.test(left[index]!)) report.objectiveC.push(place)
       // A line that is all comment holds no secret the app would ship.
       const what = code.trim() && secretIn(original[index]!)
@@ -125,7 +133,7 @@ export function inspect(folder: string, wanted?: string): Report {
   }
   report.imports = [...imports.keys()].sort()
   report.missing = report.imports.filter(module => !available.has(module) && !unsure.includes(module) && imports.get(module)!.length)
-    .map(module => ({ module, places: imports.get(module)!, ...(target.otherModules.includes(module) ? { inProject: true } : {}) }))
+    .map(module => ({ module, places: imports.get(module)!, ...(target.otherModules.includes(module) ? { inProject: true } : isFromWeb(module) ? { fromWeb: true } : {}) }))
   return report
 }
 
@@ -152,12 +160,14 @@ export function describe(report: Report): string {
     `${target.name}: iOS app, ${count(report.swiftFiles.length, 'Swift file')} (${Math.round(report.swiftBytes / 1024)} KB), ${count(target.resources.length, 'resource')}`,
   ]
   if (report.packageTargets.length) lines.push(`Local modules: ${report.packageTargets.map(one => one.name).join(', ')}`)
-  if (target.remotePackages.length) lines.push('Packages from the web, not checked:', ...target.remotePackages.map(url => `    ${url}`))
+  if (target.remotePackages.length) lines.push('Packages from the web, which a build downloads and checks:', ...target.remotePackages.map(one => `    ${publicUrl(one.url)}`))
   const found = report.imports.filter(module => available.has(module))
   lines.push('', `Has a browser version: ${found.filter(module => !simulated.has(module)).join(', ') || 'none'}`)
   const pretend = found.filter(module => simulated.has(module))
   if (pretend.length) lines.push(`Simulated, because a browser can’t do it: ${pretend.join(', ')}`)
-  if (report.missing.length) lines.push('', ...describeMissing(report.missing, 'No browser version, so the app won’t build yet:'))
+  const missing = report.missing.filter(one => !one.fromWeb), fromWeb = report.missing.filter(one => one.fromWeb)
+  if (fromWeb.length) lines.push(`From packages, or not known: ${fromWeb.map(one => one.module).join(', ')}`)
+  if (missing.length) lines.push('', ...describeMissing(missing, 'No browser version, so the app won’t build yet:'))
   if (report.unsure.length) {
     lines.push('', 'Can’t tell where these come from. Their Package.swift is only read as text here, and a build finds out more:', ...report.unsure.map(name => `    ${name}`))
   }
