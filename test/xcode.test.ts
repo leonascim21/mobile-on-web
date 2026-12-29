@@ -59,7 +59,7 @@ test('knows which lines a browser build compiles', () => {
   for (const [condition, expected] of [
     ['os(iOS)', on], ['!os(WASI)', off], ['os(macOS)', off], ['os(macOS) || os(iOS)', on], ['!(os(macOS) || os(tvOS)) && DEBUG', on],
     ['targetEnvironment(simulator)', on], ['targetEnvironment(macCatalyst)', off], ['canImport(CarPlay)', off], ['canImport(UIKit)', on],
-    ['canImport(Foundation) && !os(WASI)', on], ['canImport(Kit)', open], ['canImport(Charts)', open], ['canImport(WASILibc)', open],
+    ['canImport(Foundation) && !os(WASI)', on], ['canImport(Kit)', open], ['canImport(Charts)', open], ['canImport(JavaScriptKit)', open],
     ['DEMO', open], ['!DEMO', open], ['swift(>=6.0)', open], ['swift(>=6.0) && os(macOS)', off], ['swift(>=6.0) || os(iOS)', on],
     ['os(macOS) ||', open], ['os(macOS) ?', open], ['(os(macOS)', open], ['', open],
   ] as const) expect(branches(condition, ['DEBUG']), condition).toEqual(expected)

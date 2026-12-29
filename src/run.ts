@@ -17,11 +17,18 @@ export class CommandError extends Error {
   }
 }
 
+/**
+ * What git tells the programs it starts, such as a hook that builds a demo, about the repository it is working on. Any git
+ * under them would take that for its own and change it, so nothing here gets to see these (`git rev-parse --local-env-vars`).
+ */
+const ofRepository = ['GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_DIR', 'GIT_GRAFT_FILE', 'GIT_IMPLICIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_NAMESPACE',
+  'GIT_OBJECT_DIRECTORY', 'GIT_PREFIX', 'GIT_QUARANTINE_PATH', 'GIT_REPLACE_REF_BASE', 'GIT_SHALLOW_FILE', 'GIT_WORK_TREE']
+
 /** Runs a program and returns what it printed. Fails with the end of that when the program does. */
 export function run(command: string, args: string[], { cwd, env, onLine, show }: RunOptions = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
-      cwd, env: { ...process.env, ...env }, stdio: ['ignore', show ? 'inherit' : 'pipe', show ? 'inherit' : 'pipe'],
+      cwd, env: { ...process.env, ...Object.fromEntries(ofRepository.map(name => [name, undefined])), ...env }, stdio: ['ignore', show ? 'inherit' : 'pipe', show ? 'inherit' : 'pipe'],
     })
     let output = '', rest = ''
     const read = (chunk: string) => {

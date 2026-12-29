@@ -9,7 +9,10 @@ const and = (a: Answer, b: Answer): Answer => a === false || b === false ? false
 const or = (a: Answer, b: Answer): Answer => not(and(not(a), not(b)))
 
 /** Modules that come with the web SDK or what a demo is linked with, though an app has no use for them. */
-const inSdk = /^(?:_|Cxx$|Distributed$|Foundation|JavaScriptKit$|Swift|Testing$|WASI)/
+export const inSdk = /^(?:_|Cxx$|Distributed$|Foundation|JavaScriptKit$|Swift|Testing$|WASI)/
+
+/** Modules that no build has to have: the compiler's own, and one whose content is in the browser's Foundation. */
+export const isGiven = (module: string) => module === 'Builtin' || module === 'ObjectiveC'
 
 /**
  * Whether each line of a file is compiled for the browser. The lines are blanked code that went

@@ -1,0 +1,25 @@
+/** What an iPhone's own frameworks are called, to tell them from the modules of packages. Mostly the list in swiftui-web's Tools/Coverage/sweep.py. */
+export const apple = new Set(`
+Accelerate Accessibility AccessibilitySupport ActivityKit AddressBook AdSupport AlarmKit AppClip AppIntents AppKit
+AppleArchive ApplicationServices AppTrackingTransparency ARKit AssetsLibrary AudioToolbox AuthenticationServices
+AutomaticAssessmentConfiguration AVFAudio AVFoundation AVKit AVRouting BackgroundTasks BrowserEngineKit CallKit
+CarPlay CFNetwork Charts Cinematic ClassKit ClockKit CloudKit Cocoa ColorSync Combine CommonCrypto Compression
+Contacts ContactsUI CoreAudio CoreAudioKit CoreBluetooth CoreData CoreFoundation CoreGraphics CoreHaptics CoreImage
+CoreLocation CoreLocationUI CoreMedia CoreMIDI CoreML CoreMotion CoreNFC CoreServices CoreSpotlight CoreTelephony
+CoreText CoreTransferable CoreVideo CreateML CryptoKit CryptoTokenKit Darwin DataDetection DeveloperToolsSupport
+DeviceActivity DeviceCheck DeviceDiscoveryUI dnssd EnergyKit EventKit EventKitUI ExposureNotification ExtensionKit
+ExternalAccessory FamilyControls FileProvider FileProviderUI Foundation FoundationModels GameController GameKit
+GameplayKit GeoToolbox GLKit GroupActivities HealthKit HealthKitUI HomeKit iAd IdentityLookup ImageCaptureCore ImageIO
+ImagePlayground Intents IntentsUI IOKit IOSurface JavaScriptCore JournalingSuggestions LinkPresentation
+LiveCommunicationKit LocalAuthentication LockedCameraCapture MachO ManagedSettings MapKit MarketplaceKit MatterSupport
+MediaPlayer MediaToolbox Messages MessageUI Metal MetalFX MetalKit MetalPerformanceShaders MetricKit
+MobileCoreServices ModelIO MultipeerConnectivity MusicKit NaturalLanguage NearbyInteraction Network NetworkExtension
+NewsstandKit NotificationCenter ObjectiveC Observation OpenAL OpenGLES os OSLog PaperKit PassKit PDFKit PencilKit
+PermissionKit Photos PhotosUI PhotosUI_Private ProximityReader PushKit PushToTalk QuartzCore QuickLook
+QuickLookThumbnailing RealityFoundation RealityKit RelevanceKit ReplayKit RoomPlan SafariServices SafetyKit SceneKit
+ScreenTime SecureElementCredential Security SensitiveContentAnalysis SensorKit SharedWithYou SharedWithYouCore
+ShazamKit simd Social SoundAnalysis Spatial Speech SpriteKit StoreKit StoreKitTest SwiftData SwiftUI SwiftUICore
+Symbols SystemConfiguration TabularData Testing ThreadNetwork TipKit Translation Twitter UIKit UniformTypeIdentifiers
+UserNotifications UserNotificationsUI VideoSubscriberAccount VideoToolbox Vision VisionKit WatchConnectivity
+WeatherKit WebKit WidgetKit WiFiAware WorkoutKit XCTest zlib
+`.trim().split(/\s+/))

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, extname, join, normalize, relative, resolve, sep } from 'node:path'
 import { type Dict, parsePbxproj, type Value } from './pbxproj.ts'
+import { identityOf } from './pins.ts'
 import { everySetting, expand, moduleNameOf, readXcconfig, type Setting, withSettings } from './settings.ts'
 
 export interface AppTarget {
@@ -10,10 +11,11 @@ export interface AppTarget {
   resources: string[]
   /** Package products the target links. */
   products: string[]
-  /** Those of them that come from a package on the web. */
-  webProducts: string[]
+  /** Those of them that come from a package on the web, with that package's name for SwiftPM. */
+  webProducts: { name: string, identity: string }[]
   localPackages: string[]
-  remotePackages: string[]
+  /** The packages from the web that the project names, with the versions it takes as Package.swift says it. */
+  remotePackages: { url: string, requirement: string }[]
   settings: Record<string, string>
   /** The Info.plist the project names, if it does. */
   infoFile?: string
@@ -26,6 +28,19 @@ const list = (value: Value | undefined): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 const dict = (value: Value | undefined): Dict =>
   value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+
+/** What versions of a package a project takes, as Package.swift says it. */
+export function requirementOf(requirement: Dict): string {
+  const { kind, minimumVersion, maximumVersion, version, branch, revision } = Object.fromEntries(Object.entries(requirement).map(([key, value]) => [key, JSON.stringify(text(value) ?? '')]))
+  switch (kind) {
+    case '"branch"': return `branch: ${branch}`
+    case '"revision"': return `revision: ${revision}`
+    case '"exactVersion"': return `exact: ${version}`
+    case '"versionRange"': return `${minimumVersion}..<${maximumVersion}`
+    case '"upToNextMinorVersion"': return `.upToNextMinor(from: ${minimumVersion})`
+    default: return `from: ${minimumVersion}`
+  }
+}
 
 /** Folders Xcode treats as one file. */
 const bundles = new Set(['.xcassets', '.xcdatamodeld', '.xcdatamodel', '.bundle', '.scnassets', '.lproj', '.icon'])
@@ -94,7 +109,8 @@ export function readAppTargets(xcodeproj: string, configuration = 'Debug'): AppT
     }
   }
   const remotePackages = references.filter(item => item.isa === 'XCRemoteSwiftPackageReference')
-    .map(item => text(item.repositoryURL) ?? '').sort()
+    .map(item => ({ url: text(item.repositoryURL) ?? '', requirement: requirementOf(dict(item.requirement)) }))
+    .sort((a, b) => (a.url < b.url ? -1 : 1))
 
   const otherModules = list(main.targets).map(object)
     .filter(target => /^com\.apple\.product-type\.(?:framework|library)\b/.test(text(target.productType) ?? ''))
@@ -143,13 +159,17 @@ export function readAppTargets(xcodeproj: string, configuration = 'Debug'): AppT
     }
 
     const all = [...files].map(file => relative(root, file)).sort()
-    const products = list(target.packageProductDependencies).map(object)
+    // A package can be for another system only, such as the Mac an app also runs on.
+    const elsewhere = new Set(list(target.buildPhases).map(object).filter(phase => phase.isa === 'PBXFrameworksBuildPhase').flatMap(phase => list(phase.files).map(object))
+      .filter(entry => !isForPhone(entry.platformFilter) || !isForPhone(entry.platformFilters)).map(entry => text(entry.productRef)))
+    const products = list(target.packageProductDependencies).filter(id => !elsewhere.has(id)).map(object)
     const namesOf = (items: Dict[]) => items.map(item => text(item.productName) ?? '').sort()
     return [{
       name,
       sources: all.filter(file => compiled.has(extname(file))),
       resources: all.filter(file => !compiled.has(extname(file)) && !ignored.has(extname(file)) && file !== infoFile && basename(file) !== 'Info.plist'),
-      products: namesOf(products), webProducts: namesOf(products.filter(item => object(item.package).isa === 'XCRemoteSwiftPackageReference')),
+      products: namesOf(products), webProducts: products.filter(item => object(item.package).isa === 'XCRemoteSwiftPackageReference')
+        .map(item => ({ name: text(item.productName) ?? '', identity: identityOf(text(object(item.package).repositoryURL) ?? '') })).sort((a, b) => (a.name < b.name ? -1 : 1)),
       localPackages, remotePackages, settings, otherModules, ...(infoFile ? { infoFile } : {}),
     }]
   })

@@ -1,11 +1,13 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { brotliCompressSync, constants } from 'node:zlib'
 import type { Check } from './chrome.ts'
 import type { Config } from './config.ts'
+import { whatIsMissing } from './generate/modules.ts'
 import type { Report } from './inspect.ts'
 import { runtime } from './runtime.ts'
+import { type Pin, publicUrl } from './xcode/pins.ts'
 
 export interface Outcome {
   name: string
@@ -19,6 +21,10 @@ export interface Outcome {
   bytes: number
   wasm: Uint8Array
   fast: boolean
+  /** Packages from the web that are in it. */
+  packages?: (Pin & { folder: string })[]
+  /** Whether their versions were chosen here, because the project doesn't say. */
+  chosen?: boolean
   check?: Check
   /** Why there is no check, if it isn't for want of a Chrome. */
   unchecked?: string
@@ -32,9 +38,9 @@ export const count = (files: number) => `${files} Swift file${files === 1 ? '' :
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`
 
 /** What a build did, for the person who made it. The same build gives the same report. */
-export function reportFor({ name, report, config, simulated, cut = [], lost, bytes, wasm, fast, check, unchecked }: Outcome): string {
+export function reportFor({ name, report, config, simulated, cut = [], lost, bytes, wasm, fast, packages = [], chosen, check, unchecked }: Outcome): string {
   const list = (items: string[]) => items.map(item => `- ${item}`)
-  const compressed = brotliCompressSync(wasm, { params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_LGWIN]: 24 } }).length
+  const compressed = brotliCompressSync(wasm, { params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_LGWIN]: 24 } }).length
   const lines = [
     `# ${name} on the web`, '',
     `Built from ${count(report.swiftFiles.length)} with Swift ${runtime.swift} and swiftui-web ${runtime.swiftuiWeb.commit.slice(0, 7)}.`, '',
@@ -54,13 +60,18 @@ export function reportFor({ name, report, config, simulated, cut = [], lost, byt
     }[check.state])
     if (check.errors.length) lines.push('', 'Error messages:', '', ...list(check.errors.map(text => `\`${text.replaceAll('`', "'")}\``)))
   }
+  if (packages.length) {
+    lines.push('', '## Packages from the web', '', ...chosen ? ['The project has no `Package.resolved`, so these versions were chosen by the first build on this computer. Another one can get newer ones.', ''] : [],
+      ...list(packages.map(one => `[${one.identity}](${publicUrl(one.url)}) ${one.version ?? one.revision.slice(0, 12)}`)))
+  }
   lines.push('', '## What isn’t real', '')
   lines.push(...list([
     ...simulated.map(module => `${module} is simulated.`),
     ...[...config.overrides].map(([path, file]) => (file === null ? `\`${path}\` is left out.` : `\`${path}\` is replaced by your own version.`)),
     ...config.requests.map(one => `${one.method} \`${one.url}\` gets a saved answer.`),
     `${config.requests.length ? 'All other' : 'All'} network requests fail, as if there were no connection.`,
-    ...report.notCompiled.map(file => `What is in \`${file}\` is missing, because it can’t be compiled for a browser yet.`),
+    ...report.notCompiled.map(whatIsMissing),
+    ...report.target.resources.some(file => /\.(?:lproj|strings|stringsdict|xcstrings)$/.test(file)) ? ['Texts in string files aren’t read yet. The demo shows a text’s key, or the default text that the code has for it.'] : [],
     ...cut.map(place => `A number in \`${place}\` doesn’t fit in a browser’s \`Int\` and is a smaller one. \`Int64\` holds it.`),
     ...lost,
     'Icons are similar ones from Lucide. Text has a font close to Apple’s where the visitor’s browser can’t use Apple’s own.',
@@ -75,7 +86,7 @@ export function reportFor({ name, report, config, simulated, cut = [], lost, byt
 }
 
 /** The licences of what a demo is made of, which have to come with it. `checkouts` has the packages a build downloads. */
-export function notices(frameworks: string, checkouts: string, wasi: string): string {
+export function notices(frameworks: string, checkouts: string, wasi: string, packages: (Pin & { folder: string })[] = []): string {
   const parts: [string, string[]][] = [
     ['mobile-on-web, the page around the app (https://github.com/leonascim21/mobile-on-web)', [ownLicence]],
     ['swiftui-web (https://github.com/iamcgn/swiftui-web)', [join(frameworks, 'NOTICE'), join(frameworks, 'LICENSE')]],
@@ -87,11 +98,13 @@ export function notices(frameworks: string, checkouts: string, wasi: string): st
     ['wasi-libc, the C library (https://github.com/WebAssembly/wasi-libc)', [join(licences, 'wasi-libc.txt')]],
     ['JavaScriptKit (https://github.com/swiftwasm/JavaScriptKit)', [join(checkouts, 'JavaScriptKit/LICENSE')]],
     ['browser_wasi_shim (https://github.com/bjorn3/browser_wasi_shim)', [join(wasi, 'LICENSE-MIT')]],
+    ...packages.map(({ identity, url, folder }): [string, string[]] => [`${identity}, a package the app uses (${publicUrl(url)})`,
+      readdirSync(folder).filter(name => /^(?:un)?licen[cs]e|^copying|^notice/i.test(name) && statSync(join(folder, name)).isFile()).sort().map(name => join(folder, name))]),
   ]
   return [
     'This demo was made with mobile-on-web. Besides the app itself it contains:', '',
     ...parts.map(([title]) => `- ${title}`), '',
     ...parts.flatMap(([title, files]) => ['='.repeat(80), title, '='.repeat(80), '',
-      ...files.map(file => { if (!existsSync(file)) throw new Error(`Missing licence: ${file}`); return readFileSync(file, 'utf8') })]),
+      ...(files.length ? [] : ['It comes without a file that says what its licence is.', '']), ...files.map(file => { if (!existsSync(file)) throw new Error(`Missing licence: ${file}`); return readFileSync(file, 'utf8') })]),
   ].join('\n')
 }
