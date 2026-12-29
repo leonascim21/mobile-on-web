@@ -71,7 +71,7 @@ export async function tryOut(chrome: string, url: string, picture: string, limit
       await send('Log.enable')
       await send('Page.enable')
       await send('Inspector.enable')
-      await send('Emulation.setDeviceMetricsOverride', { width: 393, height: 852, deviceScaleFactor: 2, mobile: true })
+      await send('Emulation.setDeviceMetricsOverride', { width: 402, height: 874, deviceScaleFactor: 2, mobile: true })
       await send('Page.navigate', { url })
       let state: Check['state'] = 'timeout'
       for (const end = Date.now() + limit; Date.now() < end;) {

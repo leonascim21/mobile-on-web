@@ -5,6 +5,7 @@ import WebKit
 @main
 struct PartsApp: App {
     @State private var tab = UserDefaults.standard.string(forKey: "tab") ?? "room"
+    @Environment(\.scenePhase) private var phase
     var body: some Scene {
         WindowGroup {
             TabView(selection: $tab) {
@@ -12,6 +13,7 @@ struct PartsApp: App {
                 Tab(value: "note") { NoteScreen() } label: { Label { Text("Note") } icon: { Image(uiImage: ring(.alwaysOriginal)) } }
             }
             .onAppear(perform: readFiles)
+            .onChange(of: phase, initial: true) { print("phase", phase) }
         }
     }
 
@@ -33,6 +35,9 @@ struct PartsApp: App {
         print("listed", bundle.urls(forResourcesWithExtension: "js", subdirectory: "Page")?.map(\.lastPathComponent) ?? [])
         print("version", bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "none", bundle.bundleIdentifier ?? "none")
         print("dice", Double(1 << 40))
+        let seed = quotes?.count ?? 0
+        print("hash", UInt64(truncatingIfNeeded: seed &* 2654435761 &+ 97), seed > 3_000_000_000)
+        print("time", Int(1_781_150_400.0 * Double(seed)) > 0)
     }
 }
 

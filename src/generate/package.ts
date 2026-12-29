@@ -33,6 +33,10 @@ export const traitsFor = (blankedSources: Iterable<string>): string[] => {
   return Object.keys(traits).filter(name => all.some(source => traits[name]!.pattern.test(source)))
 }
 
+/** Whether an app can have text in the rounded design, which has a font of its own. Its name is the only way to ask for it, but round gauges have it by themselves. */
+export const usesRounded = (blankedSources: string[]): boolean =>
+  blankedSources.some(source => /\.rounded\b(?!\s*\()|\bGauge\b/.test(source))
+
 /** What nearly every Swift file can see on an iPhone without asking for it by name. */
 export const always = ['SwiftUI', 'UIKit', 'Foundation', 'Combine', 'os', 'OSLog', 'Dispatch']
 const owner = new Map(Object.entries(runtime.modules).flatMap(([name, modules]) => modules.map(module => [module, name] as const)))

@@ -80,7 +80,7 @@ test('names what can’t be compiled, and builds without it when told to', () =>
 test('ships the whole licence of everything in a demo', () => {
   for (const file of ['web/NOTICE', 'web/LICENSE', 'checkouts/JavaScriptKit/LICENSE', 'checkouts/swift-syntax/LICENSE.txt', 'wasi/LICENSE-MIT']) write(file, `text of ${file}\n`)
   const all = () => notices(join(folder, 'web'), join(folder, 'checkouts'), join(folder, 'wasi'))
-  for (const part of ['text of web/NOTICE', 'text of checkouts/swift-syntax/LICENSE.txt', 'text of wasi/LICENSE-MIT', readFileSync(new URL('../LICENSE', import.meta.url), 'utf8'), 'Lucide Icons and Contributors', 'Cole Bemis', 'Rich Felker', 'Nuxi']) expect(all()).toContain(part)
+  for (const part of ['text of web/NOTICE', 'text of checkouts/swift-syntax/LICENSE.txt', 'text of wasi/LICENSE-MIT', readFileSync(new URL('../LICENSE', import.meta.url), 'utf8'), 'Lucide Icons and Contributors', 'Cole Bemis', 'Rich Felker', 'Nuxi', 'Copyright 2020 The Inter Project Authors', 'Copyright (c) 2016 The Inter Project Authors']) expect(all()).toContain(part)
   rmSync(join(folder, 'web/NOTICE'))
   expect(all).toThrow('Missing licence')
 })

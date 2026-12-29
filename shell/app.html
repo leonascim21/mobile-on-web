@@ -47,9 +47,10 @@ document.addEventListener('swiftuiwebready', () => { page.dataset.state = 'ready
 
 try {
   // In here, so that one that doesn't load also ends with a message.
-  const [{ install }, { installSound, stopSound }, { instantiate }, { defaultBrowserSetup }] = await Promise.all([
+  const [{ install }, { installSound, stopSound }, { loadFonts }, { instantiate }, { defaultBrowserSetup }] = await Promise.all([
     import('./app/demo.js?v={{version}}'),
     import('./app/sound.js?v={{version}}'),
+    import('./app/fonts.js?v={{version}}'),
     import('./app/instantiate.js?v={{version}}'),
     import('./app/platforms/browser.js?v={{version}}'),
   ])
@@ -57,6 +58,7 @@ try {
   const { args, silence: stopMedia } = install({ ...setup, version: '{{version}}' })
   silence.push(stopSound, stopMedia)
   const sound = installSound(setup.sounds, 'app/assets/')
+  const fonts = loadFonts(setup.rounded, 'app/fonts/', '{{version}}')
   const response = await fetch('app/{{wasm}}?v={{version}}')
   if (!response.ok) throw new Error(`The app didn’t load (${response.status})`)
   // Counted after decompression, so against the size the build wrote down.
@@ -66,6 +68,7 @@ try {
   }))
   const module = await WebAssembly.compileStreaming(new Response(counted, { headers: { 'content-type': 'application/wasm' } }))
   await sound
+  await fonts()
   await instantiate(await defaultBrowserSetup({ module, args }))
 } catch (error) {
   fail(error)

@@ -106,6 +106,18 @@ test('every script a demo loads has the build’s version in its address', async
     .toBe('import"./a.js?v=1";export*from\'../b.js?v=1\'\n/** @type {import(\'./c.d.ts\').C} */ import d from "d"')
 })
 
+test('a demo has the fonts, and says whether it needs the rounded one', async () => {
+  const setup = (out: string) => /const setup = (.*)/.exec(readFileSync(join(out, 'site/app.html'), 'utf8'))![1]
+  const { out } = await build(app), fonts = readdirSync(join(out, 'site/app/fonts'))
+  expect(setup(out)).toContain('"rounded":false')
+  // All that shell/fonts.js can ask for.
+  const asked = readFileSync(join(out, 'site/app/fonts.js'), 'utf8').match(/[\w-]+\.woff2/g)!
+  expect(fonts).toEqual([...new Set(asked)].sort())
+  expect(fonts.reduce((sum, name) => sum + statSync(join(out, 'site/app/fonts', name)).size, 0)).toBeLessThan(150_000)
+  write('App/Parts/Title.swift', 'import SwiftUI\nlet title = Font.system(.title, design: .rounded)\n')
+  expect(setup((await build(app)).out)).toContain('"rounded":true')
+})
+
 test('builds one app only once at a time', async () => {
   await build(app)
   const work = join(home().builds, readdirSync(home().builds)[0]!), file = join(work, 'lock')

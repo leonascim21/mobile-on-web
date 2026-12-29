@@ -157,7 +157,10 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
   all.flatMap(module => module.imports).filter(name => simulated.has(name)).sort().forEach(addStandIn)
   addStandIn('WebLibc')
 
-  all.forEach(bringCoreText)
+  for (const module of all) {
+    bringCoreText(module)
+    bringConversions(module)
+  }
   return [...standIns.values(), ...all]
 }
 
@@ -167,4 +170,29 @@ export function bringCoreText(module: Source): void {
   if (!uses) return
   module.files.set('MobileOnWeb/CoreText.swift', '@_exported import CoreText\n')
   module.imports = [...new Set([...module.imports, 'CoreText'])].sort()
+}
+
+/**
+ * On an iPhone, `Int(date.timeIntervalSince1970 * 1000)` fits. In a browser an `Int` has 32 bits, and Swift's own conversion
+ * stops the app when a number is too big. A module's own conversion is used before Swift's: this one keeps the low 31 bits
+ * and the sign, so that a number used as a seed, an identifier or with `%` still works. A `CGFloat` is a `Double` here.
+ */
+const conversions = `import Foundation
+
+extension Int {
+    private nonisolated init(low value: Int64) {
+        self = Int(exactly: value) ?? (value < 0 ? -1 : 1) * Int(truncatingIfNeeded: value.magnitude & 0x7FFF_FFFF)
+    }
+    nonisolated init(_ value: Int64) { self.init(low: value) }
+    nonisolated init(_ value: Double) { self.init(low: Int64(value)) }
+    nonisolated init(_ value: Float) { self.init(low: Int64(value)) }
+    nonisolated init(_ value: UInt32) { self.init(low: Int64(value)) }
+    nonisolated init(_ value: UInt64) { self.init(low: Int64(truncatingIfNeeded: value & 0x7FFF_FFFF_FFFF_FFFF)) }
+}
+`
+
+export function bringConversions(module: Source): void {
+  if (![...module.files].some(([name, file]) => name.endsWith('.swift') && typeof file === 'string' && /\bInt(?:\.init\b|\()/.test(blank(file)))) return
+  module.files.set('MobileOnWeb/Int.swift', conversions)
+  module.imports = [...new Set([...module.imports, 'Foundation'])].sort()
 }

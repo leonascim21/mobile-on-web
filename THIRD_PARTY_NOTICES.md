@@ -17,6 +17,15 @@ https://github.com/macosforge/alac, Copyright Apple Inc., Apache License 2.0 (th
 
 - `src/sound/alac.ts` is a decoder written in TypeScript from Apple's reference decoder.
 
+## Inter and Open Runde
+
+Two fonts with the SIL Open Font License 1.1. A demo uses them where the browser can't use Apple's.
+
+- `shell/fonts/inter.woff2` is made from [Inter](https://github.com/rsms/inter), Copyright 2020 The Inter Project Authors. The licence is in `shell/licences/inter.txt`.
+- `shell/fonts/open-runde-*.woff2` are made from [Open Runde](https://github.com/lauridskern/open-runde), a rounded version of Inter, Copyright 2016 The Inter Project Authors. The licence is in `shell/licences/open-runde.txt`.
+
+Both are changed: they have fewer characters, and another size and spacing. `scripts/fonts.py` in the repository does that.
+
 ## In a finished demo
 
-A demo contains compiled parts of other projects. The build puts their licences in `site/NOTICES.txt`, which has to stay with the demo. Those in `shell/licences` are for this file: nothing of Lucide or wasi-libc itself is in this package.
+A demo contains compiled parts of other projects. The build puts their licences in `site/NOTICES.txt`, which has to stay with the demo. `shell/licences` has some of them. Of Lucide and wasi-libc there is only the licence in this package, nothing of the projects themselves.

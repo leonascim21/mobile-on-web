@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, expect, test, vi } from 'vitest'
+import { loadFonts } from '../shell/fonts.js'
 import { installSound, stopSound } from '../shell/sound.js'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -43,7 +44,7 @@ test('the phone appears when the page gets its size late', () => {
   vi.stubGlobal('innerWidth', 450)
   vi.stubGlobal('innerHeight', 910)
   resize()
-  expect([body.className, app.dataset.safeArea]).toEqual(['framed', '59 0 34 0'])
+  expect([body.className, app.dataset.safeArea]).toEqual(['framed', '62 0 34 0'])
 })
 
 test('leaves the bars away where the app can’t make room for them', () => {
@@ -54,7 +55,7 @@ test('leaves the bars away where the app can’t make room for them', () => {
   app.contentDocument = null
   app.onload()
   expect(phone.dataset.bar).toBe('none')
-  expect(page('index.html')).toContain('.framed #phone[data-bar=none] :is(#status, #home) { display: none }')
+  expect(page('index.html')).toContain('.framed #phone[data-bar=none] :is(#status, #home, #island) { display: none }')
 })
 
 /** app.html up to where the app runs, or until a file is missing. */
@@ -62,7 +63,7 @@ async function openApp(missing?: string) {
   const parts: Record<string, any> = Object.fromEntries(['#app', '#message', 'progress'].map(name => [name, { dataset: {} }]))
   const on: Record<string, (event: object) => void> = {}, root = { dataset: {} as Record<string, string> }
   const stopSound = vi.fn(), silence = vi.fn(), listen = (name: string, run: (event: object) => void) => { on[name] = run }
-  const all = { install: () => ({ args: [], silence }), installSound: async () => {}, stopSound, defaultBrowserSetup: async () => ({}), instantiate: async () => on.swiftuiwebready!({}) }
+  const all = { install: () => ({ args: [], silence }), installSound: async () => {}, stopSound, loadFonts: () => async () => {}, defaultBrowserSetup: async () => ({}), instantiate: async () => on.swiftuiwebready!({}) }
   await runScript('app.html', {
     document: { documentElement: root, querySelector: (what: string) => parts[what], addEventListener: listen }, addEventListener: listen, frameElement: null,
     load: async (path: string) => { if (missing && path.includes(missing)) throw new TypeError('Failed to fetch'); return all },
@@ -71,7 +72,7 @@ async function openApp(missing?: string) {
   return { state: () => root.dataset.state, message: () => parts['#message'].textContent, on, stopSound, silence }
 }
 
-test.each(['demo.js', 'sound.js', 'instantiate.js', 'browser.js'])('says so when %s doesn’t load', async name => {
+test.each(['demo.js', 'sound.js', 'fonts.js', 'instantiate.js', 'browser.js'])('says so when %s doesn’t load', async name => {
   const { state, message } = await openApp(name)
   expect([state(), message()]).toEqual(['failed', 'The demo couldn’t start.'])
 })
@@ -93,6 +94,55 @@ test.each([
 
 test('the loading screen is gone for screen readers too', () => {
   expect(page('app.html')).toMatch(/\[data-state=ready\] #cover \{[^}]*visibility: hidden/)
+})
+
+/** A browser with these fonts, whose downloads end as `load` says. */
+function fontsFor(installed: string[], load: (address: string) => Promise<unknown> = async () => {}) {
+  const added: string[] = [], asked: string[] = []
+  const context = { font: '', measureText() { return { width: this.font.replace('72px ', '').split(', ').find(name => name === 'monospace' || installed.includes(name))!.length } } }
+  vi.stubGlobal('document', { fonts: { add: (face: { name: string, weight: string }) => added.push(`${face.name} ${face.weight}`) } })
+  vi.stubGlobal('FontFace', class {
+    load
+    constructor(name: string, address: string, options: object) {
+      asked.push(address)
+      Object.assign(this, { name, ...options })
+      this.load = () => load(address).then(() => this)
+    }
+  })
+  return { added, asked, context }
+}
+
+test('loads a font only where the browser has none of Apple’s', async () => {
+  const rounded = ['400', '500', '600', '700'].map(weight => `Demo Rounded ${weight}`)
+  for (const [installed, usesRounded, expected] of [
+    [[], true, ['Demo Sans 100 900', ...rounded]], [[], false, ['Demo Sans 100 900']],
+    [['BlinkMacSystemFont'], true, rounded], [['BlinkMacSystemFont', '"SF Pro Rounded"'], true, []], [['-apple-system', 'ui-rounded'], true, []],
+  ] as [string[], boolean, string[]][]) {
+    const { added, asked, context } = fontsFor(installed)
+    const ready = loadFonts(usesRounded, 'app/fonts/', '1', context)
+    expect(asked).toHaveLength(expected.length)
+    await ready()
+    expect(added).toEqual(expected)
+    for (const address of asked) expect(address).toMatch(/^url\("app\/fonts\/[\w-]+\.woff2\?v=1"\)$/)
+  }
+})
+
+test('starts without a font that fails or takes too long', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const { added, context } = fontsFor([], async address => {
+    if (address.includes('inter')) throw new Error('404')
+    if (address.includes('500')) await new Promise(() => {})
+  })
+  await loadFonts(true, 'app/fonts/', '1', context)(20)
+  expect(added).toEqual(['Demo Rounded 400', 'Demo Rounded 600', 'Demo Rounded 700'])
+  expect(warn.mock.calls).toEqual([['[demo] The font inter.woff2 didn’t load']])
+  warn.mockRestore()
+})
+
+test('the app starts after its fonts are there', () => {
+  const code = page('app.html')
+  expect(code.indexOf('loadFonts(setup')).toBeLessThan(code.indexOf('await fetch('))
+  expect(code.indexOf('await fonts()')).toBeLessThan(code.indexOf('await instantiate('))
 })
 
 test('engines stop for good', async () => {

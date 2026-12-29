@@ -51,10 +51,10 @@ To embed it in another page, copy the code from `embed.html` and change the addr
 
 ```html
 <iframe src="https://example.com/site/" title="MyApp"
-  width="450" height="910" loading="lazy" allow="clipboard-write" style="border: 0"></iframe>
+  width="460" height="930" loading="lazy" allow="clipboard-write" style="border: 0"></iframe>
 ```
 
-The demo has a plain phone frame around it when the page is at least 450 pixels wide and 500 pixels high, with a status bar and a home indicator. The app sees them as its safe area, as on an iPhone. On a smaller page, or with `?frame=0`, there is only the app, and it gets the whole page.
+The demo has a plain phone frame around it when the page is at least 450 pixels wide and 500 pixels high, with the screen size, status bar and home indicator of an iPhone 17 Pro. The app sees them as its safe area, as on an iPhone. On a smaller page, or with `?frame=0`, there is only the app, and it gets the whole page.
 
 ## Start on another screen
 
@@ -181,7 +181,8 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 
 **What a demo looks like**
 
-- Icons come from [Lucide](https://lucide.dev) and are similar to SF Symbols, not the same. Apple's fonts can't be shipped either, so text uses the visitor's system font. Apple's font files in a project are left out.
+- Icons come from [Lucide](https://lucide.dev) and are similar to SF Symbols, not the same. Apple's fonts can't be shipped either, and Apple's font files in a project are left out. Where the visitor's browser can't use Apple's own, text has a similar font: [Inter](https://rsms.me/inter/), or [Open Runde](https://github.com/lauridskern/open-runde) for the rounded design. Its letters are about as wide as on an iPhone, but a line can still break at another word.
+- These two fonts only have Latin letters. Other alphabets use a font of the visitor's device. The rounded one has four weights, from regular to bold, so lighter or heavier text gets the nearest.
 - PDF images in asset catalogs only work when you build on macOS. On Linux they are left out, and `REPORT.md` names them. PNG, JPEG and SVG work on both.
 
 **Sheets**
@@ -201,7 +202,7 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 
 **Swift**
 
-- `Int` is 32 bits in the browser, not 64. A number past 2,147,483,647 written in the code stops the build. One that is calculated while the app runs, such as a time in milliseconds, makes the demo crash. Use `Int64` for these, in the app or in an override.
+- `Int` is 32 bits in the browser, not 64. Where a number in the code is too big for that, the build does the calculation around it in `Int64`, so the result is the one an iPhone gives. A big number that the app keeps in an `Int` becomes a smaller one, and `REPORT.md` says where. A conversion such as `Int(date.timeIntervalSince1970 * 1000)` gives the low 31 bits instead of crashing. Sums and products of `Int` that get past 2,147,483,647 while the app runs still crash the demo: use `Int64` for these.
 - There is no Objective-C runtime. Methods marked `@objc` and handed to UIKit with `#selector` are translated and work. Other uses, such as `#keyPath`, `NSClassFromString` or protocols with optional methods, stop the build.
 
 **Which projects can be built**
