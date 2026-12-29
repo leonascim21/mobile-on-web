@@ -162,7 +162,15 @@ If you had a demo already, it stays as it was. You can then:
 - leave it out with `null`, if nothing else needs it,
 - or put the code in your app behind `#if !os(WASI)`.
 
-Some frameworks are simulated, because a browser can't do what they do. With the Screen Time ones (FamilyControls, ManagedSettings and DeviceActivity), asking for access succeeds, the picker offers made-up apps, and nothing is blocked. `REPORT.md` lists what is simulated in your demo.
+Some frameworks are simulated, because a browser can't do what they do. With the Screen Time ones (FamilyControls, ManagedSettings and DeviceActivity), asking for access succeeds, the picker offers made-up apps, and nothing is blocked. For what needs an account or hardware, your app finds what it finds in the iPhone simulator, and shows what it shows there:
+
+- MessageUI: no mail account, and messages can't be sent.
+- VisionKit: no document camera, data scanner or Live Text.
+- CoreBluetooth: Bluetooth is unsupported.
+- GameController: nothing is connected.
+- MetricKit: no reports arrive.
+
+`REPORT.md` lists what is simulated in your demo.
 
 An API can also exist but behave differently from Apple's. The build can't notice that, so go through the demo before you publish it.
 
@@ -195,6 +203,10 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 - Browsers don't play sound or video with sound before the visitor touches the page. What the app starts earlier begins at the first touch.
 - A `WKWebView` shows web pages that are part of the app. Pages from the internet stay empty, and `takeSnapshot` fails.
 - There are no live backends yet. Requests get a saved answer or fail.
+- Text is read aloud with the voices of the visitor's browser. Without any, the app hears that it was spoken, but there is no sound.
+- An app can write a video, but without sound, and only in browsers that can encode one (WebCodecs, which needs `https`). Reading single frames through `AVAssetReader` and cutting a video fail, with the errors iOS has for them.
+- Printing isn't available, and an app can't turn the screen.
+- Files that the C library opens (`fopen`, `open`) aren't the app's own. `FileManager`, `Data` and `FileHandle` are.
 
 **3D scenes**
 
@@ -203,7 +215,7 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 **Swift**
 
 - `Int` is 32 bits in the browser, not 64. Where a number in the code is too big for that, the build does the calculation around it in `Int64`, so the result is the one an iPhone gives. A big number that the app keeps in an `Int` becomes a smaller one, and `REPORT.md` says where. A conversion such as `Int(date.timeIntervalSince1970 * 1000)` gives the low 31 bits instead of crashing. Sums and products of `Int` that get past 2,147,483,647 while the app runs still crash the demo: use `Int64` for these.
-- There is no Objective-C runtime. Methods marked `@objc` and handed to UIKit with `#selector` are translated and work. Other uses, such as `#keyPath`, `NSClassFromString` or protocols with optional methods, stop the build.
+- There is no Objective-C runtime. Methods marked `@objc` and handed to UIKit with `#selector` are translated and work. Other uses, such as `NSClassFromString`, `@IBOutlet` or protocols with optional methods, stop the build.
 
 **Which projects can be built**
 
@@ -211,7 +223,7 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 - Only Swift. Objective-C, C, C++ and Metal files stop the build, unless you leave them out with `null` under `overrides`.
 - Local Swift packages work. Frameworks and libraries that are targets of the Xcode project don't yet: move their code into a local package. Packages from the web don't yet, except for the few that swiftui-web has its own version of, such as SDWebImage. MapLibre is one of them too, but its maps stay empty, because the demo's page doesn't load anything from other sites. CocoaPods aren't supported.
 - Storyboards, xib files, Core Data models and Siri intent definitions aren't compiled, so what is in them is missing. `inspect` and `REPORT.md` name them.
-- The app is built with its Debug settings, and code for the simulator is included. It finds the values of its `Info.plist` as on a phone, except for dates, data and what only iOS itself needs, such as the launch screen and the orientations.
+- The app is built with its Debug settings, and code for the simulator is included. It finds the values of its `Info.plist` as on a phone, except for dates, data and what only iOS itself needs, such as the launch screen and the orientations. The device it runs on says it is an iPhone 17 Pro.
 
 **Where it has been tested**
 

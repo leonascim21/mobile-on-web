@@ -6,7 +6,7 @@ import { everySetting, expand } from './settings.ts'
 export type Json = string | number | boolean | Json[] | { [key: string]: Json }
 
 /** What only iOS itself reads: how to start and turn the app. */
-const forSystem = /^UI(?:ApplicationSceneManifest|Launch|SupportedInterfaceOrientations|RequiredDeviceCapabilities)/
+const forSystem = /^UI(?:Launch|SupportedInterfaceOrientations|RequiredDeviceCapabilities)/
 
 /** Prints a property list of any kind as JSON, without the dates and data in it, which JSON doesn't have. */
 const reader = `

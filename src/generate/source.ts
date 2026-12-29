@@ -10,11 +10,13 @@ import { blank } from '../swift.ts'
  */
 export function asOnPhone(original: string): string {
   const source = withoutObjectiveC(original)
-  const masked = blank(source).split('\n')
-  return source.split('\n').map((line, index) => {
+  const masked = blank(source).split('\n'), hasDarwin = masked.some(line => /^\s*(?:@\w+\s+)*(?:\w+\s+)?import\s+(?:\w+\s+)?Darwin\b/.test(line))
+  const result = source.split('\n').map((line, index) => {
     const code = masked[index]!
     if (/^\s*#\s*(?:if|elseif)\b/.test(code)) {
       const rules: [RegExp, string][] = [[/\bos\(\s*iOS\s*\)|\btargetEnvironment\(\s*simulator\s*\)/g, 'true']]
+      // Asked for what came with Xcode 27: the browser's frameworks are those of iOS 26.
+      rules.push([/\bcompiler\(\s*>=\s*6\.(?:[4-9]|\d\d)[\d.]*\s*\)/g, 'false'], [/\bcompiler\(\s*<\s*6\.(?:[4-9]|\d\d)[\d.]*\s*\)/g, 'true'])
       // This guard is about another Foundation than the one here, which has what it hides.
       if (/\bcanImport\(\s*Foundation\s*\)|\bFoundationNetworking\b/.test(code)) rules.push([/\bos\(\s*WASI\s*\)/g, 'false'])
       return replaceCode(line, code, rules)
@@ -24,11 +26,15 @@ export function asOnPhone(original: string): string {
       // The browser's modules have no modules inside them: what is in Apple's is in the whole.
       ? [[/\bFoundation(?:Essentials|Internationalization)\b/g, 'Foundation'], [/(?<=\bimport\s+\w+)\.[\w.]+/g, '']]
       : [[/\bFoundation(?:Essentials|Internationalization)\.(?=[A-Za-z_])/g, 'Foundation.'],
-        // The C library's name, as in `Darwin.open(…)`.
-        [/(?<![.\w])Darwin\.(?=[a-z_])/g, 'WASILibc.'],
+        // The C library's name, as in `Darwin.open(…)`: Foundation brings it, so a file may not import it by name.
+        ...(hasDarwin ? [] : [[/(?<![.\w])Darwin\.(?=[a-z_])/g, 'Foundation.'] as [RegExp, string]]),
         // `Double(1 << 53)` counts in `Int`, which has 32 bits in a browser: it would quietly be zero.
-        [/(?<=\b(?:Double|Float|CGFloat|TimeInterval|U?Int64)\(\s*(?:\(\s*)?)\d+(?=\s*<<\s*(?:3[1-9]|[45]\d|6[0-3])\s*(?:\)\s*)?(?:[-+]\s*\d+\s*)?\))/g, 'Int64($&)']])
+        [/\b\d+(?=\s*<<\s*(?:3[1-9]|[45]\d|6[0-3])\s*(?:\)\s*)?(?:[-+]\s*\d+\s*)?\))(?<=\b(?:Double|Float|CGFloat|TimeInterval|U?Int64)\(\s*(?:\(\s*)?\d+)/g, 'Int64($&)']])
   }).join('\n')
+  // SwiftUI and UIKit bring Foundation on an iPhone. Here Swift turns an error into an `NSError` only when it is imported by
+  // name, and the C library is found through that name as well. An import may stand last, where no line moves.
+  const needsFoundation = masked.some(line => /\bas[?!]?\s+NSError\b|(?<![.\w])Foundation\./.test(line) || !hasDarwin && /(?<![.\w])Darwin\.(?=[a-z_])/.test(line))
+  return needsFoundation && !masked.some(line => /^\s*(?:@\w+\s+)*(?:\w+\s+)?import\s+Foundation\b/.test(line)) ? `${result}\nimport Foundation\n` : result
 }
 
 /**
@@ -37,10 +43,10 @@ export function asOnPhone(original: string): string {
  * the browser's UIKit calls. Anything else that needs the runtime stays, for the compiler to refuse.
  */
 export function withoutObjectiveC(source: string): string {
-  if (!/@objc|#selector|@IBAction/.test(source)) return source
+  if (!/@objc|#selector|@IB|#keyPath/.test(source)) return source
   const code = blank(source)
   const changes: { at: number, length: number, text: string }[] = []
-  for (const match of code.matchAll(/@objc(?:Members)?\b(?:\([\w:]*\))?|@IBAction\b/g)) {
+  for (const match of code.matchAll(/@objc(?:Members)?\b(?:[ \t]*\([\w:]*\))?|@IB(?:Action|Inspectable|Designable)\b/g)) {
     // An optional requirement only exists in Objective-C.
     if (/^\s*(?:\w+\s+)*(?:protocol|optional)\b/.test(code.slice(match.index + match[0].length))) continue
     changes.push({ at: match.index, length: match[0].length, text: ' '.repeat(match[0].length) })
@@ -50,6 +56,14 @@ export function withoutObjectiveC(source: string): string {
     const owner = path || `${typeAround(code, match.index)}.`
     if (owner === '.') continue
     changes.push({ at: match.index, length: all.length, text: `Selector("${selectorName(name, labels)}", ${owner}${name}${labels})` })
+  }
+  // `#keyPath(CALayer.isHidden)` is only a text: the names after the type.
+  for (const match of code.matchAll(/#keyPath\(\s*([\w.\s]+?)\s*\)/g)) {
+    const names = match[1]!.split('.').map(name => name.trim()), first = names.findIndex(name => !/^(?:[A-Z]|self$)/.test(name))
+    if (first < 0) continue
+    // Apple's own classes have `isHidden` as `hidden` in Objective-C.
+    const path = names.slice(first).map(name => (/^(?:CA|UI)[A-Z]/.test(names[0]!) ? name.replace(/^is([A-Z])/, (_, letter: string) => letter.toLowerCase()) : name)).join('.')
+    changes.push({ at: match.index, length: match[0].length, text: JSON.stringify(path) })
   }
   for (const { at, length, text } of changes.sort((a, b) => b.at - a.at)) source = source.slice(0, at) + text + source.slice(at + length)
   return source

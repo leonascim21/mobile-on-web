@@ -8,6 +8,7 @@ import { available, shims, simulated } from '../runtime.ts'
 import { blank, importedModule } from '../swift.ts'
 import { compiled } from '../xcode/project.ts'
 import { moduleNameOf } from '../xcode/settings.ts'
+import { withDelegatesThatCanBeMade } from './delegates.ts'
 import { type DumpedSetting, type Module, settingsFromPackage, settingsFromXcode } from './package.ts'
 
 /** A module with the files it is made of, by their place in the generated package's Sources/<module>. */
@@ -158,6 +159,7 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
   addStandIn('WebLibc')
 
   for (const module of all) {
+    withDelegatesThatCanBeMade(module.files)
     bringCoreText(module)
     bringConversions(module)
   }

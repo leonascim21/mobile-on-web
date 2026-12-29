@@ -13,7 +13,7 @@ import { overflowsIn, widen } from './generate/wide.ts'
 import { home } from './home.ts'
 import { describeMissing, inspect, type Report } from './inspect.ts'
 import { serve } from './preview.ts'
-import { notices, reportFor } from './report.ts'
+import { count, notices, reportFor } from './report.ts'
 import { CommandError, run } from './run.ts'
 import { simulated } from './runtime.ts'
 import { isSetUp } from './setup.ts'
@@ -323,7 +323,7 @@ interface Making { root: string, report: Report, modules: Source[], config: Conf
 
 async function make({ root, report, modules, config, work, pack, out, fast, started }: Making): Promise<{ out: string, check?: Check }> {
   const { target } = report
-  console.log(`Building ${target.name} (${report.swiftFiles.length} Swift files). The first build of an app takes a while.`)
+  console.log(`Building ${target.name} (${count(report.swiftFiles.length)}). The first build of an app takes a while.`)
   const product = modules.find(module => module.isApp)!.name
   writePackage(pack, modules)
   const compiled = await compile(pack, product, fast)

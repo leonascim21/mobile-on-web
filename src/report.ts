@@ -27,6 +27,8 @@ export interface Outcome {
 const licences = fileURLToPath(new URL('../shell/licences', import.meta.url))
 const ownLicence = fileURLToPath(new URL('../LICENSE', import.meta.url))
 
+/** `1 Swift file`, `12 Swift files`. */
+export const count = (files: number) => `${files} Swift file${files === 1 ? '' : 's'}`
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`
 
 /** What a build did, for the person who made it. The same build gives the same report. */
@@ -35,7 +37,7 @@ export function reportFor({ name, report, config, simulated, cut = [], lost, byt
   const compressed = brotliCompressSync(wasm, { params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_LGWIN]: 24 } }).length
   const lines = [
     `# ${name} on the web`, '',
-    `Built from ${report.swiftFiles.length} Swift files with Swift ${runtime.swift} and swiftui-web ${runtime.swiftuiWeb.commit.slice(0, 7)}.`, '',
+    `Built from ${count(report.swiftFiles.length)} with Swift ${runtime.swift} and swiftui-web ${runtime.swiftuiWeb.commit.slice(0, 7)}.`, '',
     '- `site/` is the demo. Put it on any static host.',
     '- `embed.html` shows how to put it in another page.', '',
     '## Size', '',
