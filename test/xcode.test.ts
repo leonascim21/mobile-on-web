@@ -209,7 +209,7 @@ test('gives an app what is in its Info.plist', async () => {
     <key>Hosts</key><array><string>$(HOST)</string><integer>2</integer><date>2026-01-01T00:00:00Z</date></array>
     <key>Nested</key><dict><key>Name</key><string>$(PRODUCT_NAME) é</string><key>Raw</key><data>AAAA</data></dict>
     <key>CFBundleDevelopmentRegion</key><string>$(DEVELOPMENT_LANGUAGE)</string>
-    <key>CFBundleDisplayName</key><string>Old</string> <key>UIApplicationSceneManifest</key><dict/>`))
+    <key>CFBundleDisplayName</key><string>Old</string> <key>UIApplicationSceneManifest</key><dict/> <key>UILaunchStoryboardName</key><string>Launch</string>`))
   const settings = 'INFOPLIST_FILE = "$(PROJECT_NAME)/Info.plist"; HOST = api.example.com; PRODUCT_BUNDLE_IDENTIFIER = "com.example.$(TARGET_NAME)"; MARKETING_VERSION = 1.2; INFOPLIST_KEY_CFBundleDisplayName = "My App"; INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES;'
   project({ settings: `${settings} GENERATE_INFOPLIST_FILE = YES;` })
   const read = async () => { const { base, target } = inspect(folder); return infoFor(base, target) }
@@ -218,6 +218,8 @@ test('gives an app what is in its Info.plist', async () => {
   expect(info).toEqual({
     API_BASE_URL: 'https://api.example.com/v1', Gone: '', CFBundleIdentifier: 'com.example.App', Retries: 3, Scale: 1.5, Beta: true, Off: false,
     CFBundleDevelopmentRegion: 'de', Hosts: ['api.example.com', 2], Nested: { Name: 'App é' }, CFBundleDisplayName: 'My App', LSSupportsOpeningDocumentsInPlace: true, CFBundleName: 'App', CFBundleShortVersionString: '1.2',
+    // Which class the app's scene has.
+    UIApplicationSceneManifest: {},
   })
   // Without that setting Xcode leaves the file as it is.
   project({ settings })

@@ -1,16 +1,17 @@
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, test } from 'vitest'
 import { sync } from '../src/build.ts'
 import { explain, problemsIn } from '../src/diagnostics.ts'
-import { bringConversions, bringCoreText } from '../src/generate/modules.ts'
+import { withDelegatesThatCanBeMade } from '../src/generate/delegates.ts'
+import { bringConversions, bringCoreText, modulesFor } from '../src/generate/modules.ts'
 import { importsOf, placeOf } from '../src/generate/modules.ts'
 import { manifest, settingsFromPackage, settingsFromXcode, traitsFor, usesRounded } from '../src/generate/package.ts'
 import { asOnPhone } from '../src/generate/source.ts'
 import { overflowsIn, widen } from '../src/generate/wide.ts'
-import { inspect } from '../src/inspect.ts'
+import { describe, inspect } from '../src/inspect.ts'
 
 test('compiles the code an iPhone would', () => {
   const same = (source: string) => expect(asOnPhone(source)).toBe(source)
@@ -18,15 +19,63 @@ test('compiles the code an iPhone would', () => {
   expect(asOnPhone('#if !targetEnvironment(simulator)')).toBe('#if !true')
   expect(asOnPhone('#if canImport(Foundation) && !os(WASI)')).toBe('#if canImport(Foundation) && !false')
   expect(asOnPhone('internal import FoundationEssentials')).toBe('internal import Foundation')
-  expect(asOnPhone('let f = Darwin.open(path) // Darwin.open')).toBe('let f = WASILibc.open(path) // Darwin.open')
+  expect(asOnPhone('let f = Darwin.open(path) // Darwin.open')).toBe('let f = Foundation.open(path) // Darwin.open\nimport Foundation\n')
+  expect(asOnPhone('import SwiftUI\nlet code = (error as NSError).code')).toBe('import SwiftUI\nlet code = (error as NSError).code\nimport Foundation\n')
+  same('import Foundation\nlet code = (error as NSError).code')
+  same('import UIKit // as NSError')
+  same('import func Darwin.open\nlet f = Darwin.open(path)')
+  expect(asOnPhone('#if compiler(>=6.4) && swift(>=6.4)\n#elseif compiler(<6.4.1)\n#elseif compiler(>=6.2)')).toBe('#if false && swift(>=6.4)\n#elseif true\n#elseif compiler(>=6.2)')
   expect(asOnPhone('@preconcurrency import CoreImage.CIFilterBuiltins\nimport struct CoreGraphics.CGRect // import A.B')).toBe('@preconcurrency import CoreImage\nimport struct CoreGraphics.CGRect // import A.B')
   expect(asOnPhone('let e = FoundationEssentials.URL("FoundationEssentials.URL")')).toBe('let e = Foundation.URL("FoundationEssentials.URL")')
   expect(asOnPhone('Double(s >> 11) / Double(1 << 53), UInt64( 3 << 31 )')).toBe('Double(s >> 11) / Double(Int64(1) << 53), UInt64( Int64(3) << 31 )')
   expect(asOnPhone('Double((1 << 53) - 1)')).toBe('Double((Int64(1) << 53) - 1)')
   same('Double(1 << 30) + f(1 << 40) // Double(1 << 53)')
+  expect(asOnPhone('@IBDesignable class A {\n@objc (b) func c() {} }')).toBe('              class A {\n          func c() {} }')
+  // What a storyboard fills in stays, for the compiler to refuse.
+  same('@IBOutlet weak var a: UILabel!')
+  expect(asOnPhone('a(#keyPath(Player.item.isReady), #keyPath(CALayer.isHidden), #keyPath(own), "#keyPath(A.b)")')).toBe('a("item.isReady", "hidden", "own", "#keyPath(A.b)")')
   same('#if os(WASI)')
   same('let text = """\n#if os(iOS)\n"""')
   same('if #available(iOS 26, *) { os(iOS) }')
+})
+
+test('lets the system make an app’s delegates', () => {
+  const files = new Map([['App.swift', `// class A: UIResponder, UIApplicationDelegate {
+@UIApplicationMain
+class AppDelegate: UIResponder, UIApplicationDelegate {}
+public final class Done: NSObject, UIApplicationDelegate {}
+@main open class Other: NSObject, AppDelegateType {}
+class Plain: NSObject {}
+`], ['Scene.swift', `protocol AppDelegateType: UIApplicationDelegate {}
+class SceneDelegate: UIResponder {
+}
+extension SceneDelegate: UIWindowSceneDelegate {}
+class Base: UIResponder, UIWindowSceneDelegate {
+  override init() { super.init() }
+}
+class Below: Base {}
+class Bare: UIResponder, UISceneDelegate {}
+class Lower: Bare {}
+`]])
+  withDelegatesThatCanBeMade(files)
+  expect(files.get('App.swift')).toBe(`// class A: UIResponder, UIApplicationDelegate {
+@main
+final class AppDelegate: UIResponder, UIApplicationDelegate {}
+public final class Done: NSObject, UIApplicationDelegate {}
+@main public final class Other: NSObject, AppDelegateType {}
+class Plain: NSObject {}
+`)
+  expect(files.get('Scene.swift')).toBe(`protocol AppDelegateType: UIApplicationDelegate {}
+final class SceneDelegate: UIResponder {
+}
+extension SceneDelegate: UIWindowSceneDelegate {}
+class Base: UIResponder, UIWindowSceneDelegate {
+  required init() { super.init() }
+}
+class Below: Base {}
+class Bare: UIResponder, UISceneDelegate { required override init() { super.init() };}
+class Lower: Bare {}
+`)
 })
 
 test('hands UIKit methods without Objective-C', () => {
@@ -46,7 +95,7 @@ extension Outer.Hands { func b() { add(#selector(pan(_:with:)), #selector(UIResp
 }
 extension Outer.Hands { func b() { add(Selector("pan:with:", Outer.Hands.pan(_:with:)), Selector("resignFirstResponder", UIResponder.resignFirstResponder)) } }`)
   // What needs the real thing is left for the compiler to point at.
-  for (const source of ['@objc protocol A { @objc optional func b() }', 'let a = #selector(getter: B.c)', '#keyPath(A.b)']) expect(asOnPhone(source)).toBe(source)
+  for (const source of ['@objc protocol A { @objc optional func b() }', 'let a = #selector(getter: B.c)']) expect(asOnPhone(source)).toBe(source)
 })
 
 test('works from a folder with a space in its name', async () => {
@@ -93,6 +142,25 @@ test('carries over a package’s own settings for a debug iOS build', () => {
     { tool: 'swift', kind: { unsafeFlags: { _0: ['-O'] } } },
   ], 6, null)).toEqual(['.swiftLanguageMode(.v6)', '.define("ALWAYS")', '.define("IOS")'])
   expect(settingsFromPackage([], 5, ['5', '6'])).toEqual(['.swiftLanguageMode(.v6)'])
+})
+
+test('brings a stand-in for a framework that needs what a browser hasn’t got', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'mobile-on-web-')), names = ['CoreBluetooth', 'GameController', 'MessageUI', 'MetricKit', 'VisionKit']
+  cpSync(new URL('../fixtures/WebParts', import.meta.url).pathname, folder, { recursive: true })
+  writeFileSync(join(folder, 'Parts/Extra.swift'), '@preconcurrency import CoreBluetooth\nimport GameController\nimport MessageUI\nimport MetricKit\nimport VisionKit\n')
+  const report = inspect(folder)
+  expect(report.missing).toEqual([])
+  expect(describe(report)).toContain(`Simulated, because a browser can’t do it: ${names.join(', ')}\n`)
+  const modules = await modulesFor(report, new Map(), 'not needed')
+  expect(modules.map(module => module.name)).toEqual([...names, 'WebLibc', 'Parts'])
+
+  const text = manifest(modules, { frameworks: '/web', enabled: [], javaScriptKit: '1' })
+  const target = (name: string) => text.slice(text.indexOf(`name: "${name}",\n            dependencies`)).split('\n        .')[0]!
+  expect(target('VisionKit')).toContain('.product(name: "Vision", package: "Shadows"')
+  expect(target('GameController')).toContain('.product(name: "CoreHaptics", package: "SwiftUIWeb")')
+  expect(target('Parts')).toContain('"MessageUI"')
+  for (const name of names) expect(target(name)).toContain('.swiftLanguageMode(.v6)')
+  rmSync(folder, { recursive: true })
 })
 
 test('writes a package that links what the code imports', () => {
