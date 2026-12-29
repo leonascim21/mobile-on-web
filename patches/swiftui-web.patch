@@ -220,7 +220,7 @@ index 5b24ff7..73ce438 100644
                      let end = min(index + 1024, frames.0.count)
                      guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(end - index)), let channel = buffer.floatChannelData?[0] else { break }
 diff --git a/Package.swift b/Package.swift
-index 42f394f..b4c994d 100644
+index 42f394f..ff6a927 100644
 --- a/Package.swift
 +++ b/Package.swift
 @@ -164,7 +164,8 @@ let package = Package(
@@ -252,6 +252,15 @@ index 42f394f..b4c994d 100644
          // In-app purchases with an empty store (no products load on the web) and its SwiftUI views.
          .target(
              name: "StoreKit",
+@@ -422,6 +424,8 @@ let package = Package(
+             name: "SwiftUIWebCanvas",
+             dependencies: [
+                 "SwiftUIWebCore",
++                // The looks UIKit's appearance proxy has for SwiftUI's bars.
++                "SwiftUIWebUIKit",
+                 // The audio, speech, notification and data stand-ins' host hooks (decisions
+                 // 0021, 0022): Web Audio, the microphone, the on-device recogniser fed the app's
+                 // buffers, the Notification API, geolocation, localStorage for SwiftData's stores.
 diff --git a/Packages/Shadows/Package.swift b/Packages/Shadows/Package.swift
 index c11f854..efa72d3 100644
 --- a/Packages/Shadows/Package.swift
@@ -442,6 +451,30 @@ index 9b38e75..2bfd6c1 100644
  // transition: the root controller hears `viewWillTransition(to:with:)` before the new size is
  // laid out, and the coordinator runs the app's alongside blocks and completions after.
  
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/App/UIAppearance.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/App/UIAppearance.swift
+index 86e72ac..3bcf8ce 100644
+--- a/Packages/UIKitWeb/Sources/UIKitWebCore/App/UIAppearance.swift
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/App/UIAppearance.swift
+@@ -50,6 +50,19 @@ public struct UIAppearanceProxy<T: UIView> {
+     }
+ }
+ 
++extension UINavigationBar {
++    /// The title attributes `UINavigationBar.appearance()` has: those of its standard appearance, or set on the bar itself.
++    public static func _recordedTitleAttributes(large: Bool) -> [NSAttributedString.Key: Any] {
++        func recorded<V>(_ keyPath: ReferenceWritableKeyPath<UINavigationBar, V>) -> V? {
++            _UIAppearanceRegistry.shared.recordedValue(for: UINavigationBar.self, keyPath: keyPath, containers: []) as? V
++        }
++        let look = (large ? recorded(\.scrollEdgeAppearance) ?? nil : nil) ?? recorded(\.standardAppearance)
++        let own = look.map { large ? $0.largeTitleTextAttributes : $0.titleTextAttributes } ?? [:]
++        if !own.isEmpty { return own }
++        return (large ? recorded(\.largeTitleTextAttributes) : recorded(\.titleTextAttributes)).flatMap { $0 } ?? [:]
++    }
++}
++
+ /// The recorded appearance entries, applied to views entering a window.
+ @preconcurrency @MainActor
+ public final class _UIAppearanceRegistry {
 diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/App/UIKitHostedTree.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/App/UIKitHostedTree.swift
 index 55e5327..f37befb 100644
 --- a/Packages/UIKitWeb/Sources/UIKitWebCore/App/UIKitHostedTree.swift
@@ -933,8 +966,68 @@ index 4f38d1b..363010f 100644
          #else
          return false
          #endif
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/ContentConfiguration.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/ContentConfiguration.swift
+index 7cb8adc..270d73d 100644
+--- a/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/ContentConfiguration.swift
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/ContentConfiguration.swift
+@@ -258,11 +258,11 @@ public final class UIListContentView: UIView, UIContentView {
+     public override func sizeThatFits(_ size: CGSize) -> CGSize {
+         if list.listMetrics {
+             let hasSecondary = secondaryTextLabel.text?.isEmpty == false && list.layout == .subtitle
+-            return CGSize(width: size.width, height: hasSecondary ? 79.5 : 56)
++            return CGSize(width: size.width, height: hasSecondary ? recordedHeight(79.5, body: 1, subheadline: 1) : recordedHeight(56, body: 1))
+         }
+         if list.tableMetrics, !list.sidebar {
+             let hasSecondary = secondaryTextLabel.text?.isEmpty == false && list.layout == .subtitle
+-            return CGSize(width: size.width, height: hasSecondary ? 76.5 : 57)
++            return CGSize(width: size.width, height: hasSecondary ? recordedHeight(76.5, body: 1, subheadline: 1) : recordedHeight(57, body: 1))
+         }
+         if list.listRole != .cell {
+             // Headers and footers: the margins around the text's label height (24.5 for a
+@@ -290,7 +290,7 @@ public final class UIListContentView: UIView, UIContentView {
+     private func roleTextHeight(width: CGFloat) -> CGFloat {
+         guard textLabel.text?.isEmpty == false else { return 0 }
+         let fit = textLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+-        return list.listRole == .footer ? max(21, fit) : fit
++        return list.listRole == .footer ? max(21 - SystemFontMetricsTables.iOSRecordedExtra(.footnote), fit) : fit
+     }
+ 
+     public override func layoutSubviews() {
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/ListLayout.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/ListLayout.swift
+index d952c97..7ba8ae7 100644
+--- a/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/ListLayout.swift
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/ListLayout.swift
+@@ -119,8 +119,8 @@ final class UICollectionViewListLayout: UICollectionViewCompositionalLayout {
+ 
+     init(configuration: UICollectionLayoutListConfiguration) {
+         listConfiguration = configuration
+-        let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(56)))
+-        let group = NSCollectionLayoutGroup.horizontal(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(56)), subitems: [item])
++        let item = NSCollectionLayoutItem(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(recordedHeight(56, body: 1))))
++        let group = NSCollectionLayoutGroup.horizontal(layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(recordedHeight(56, body: 1))), subitems: [item])
+         super.init(section: NSCollectionLayoutSection(group: group))
+     }
+ 
+@@ -200,7 +200,7 @@ final class UICollectionViewListLayout: UICollectionViewCompositionalLayout {
+                 let path = IndexPath(item: item, section: section)
+                 let header = isHeaderItem(path)
+                 let x = header ? headerInset : inset
+-                let height = rowHeight(path, estimate: 56)
++                let height = rowHeight(path, estimate: recordedHeight(56, body: 1))
+                 let attribute = UICollectionViewLayoutAttributes(forCellWith: path)
+                 attribute.frame = CGRect(x: x, y: y, width: width - 2 * x, height: height)
+                 // A plain sidebar's rows start 8 below their header (uikit/collection/sidebarplain).
+@@ -369,7 +369,7 @@ open class UICollectionViewListCell: UICollectionViewCell {
+         case .disclosureIndicator, .outlineDisclosure: return CGSize(width: 14, height: 14)
+         case .checkmark: return CGSize(width: 19, height: 18)
+         case .detail: return CGSize(width: 22, height: 22)
+-        case .label(let text): return CGSize(width: UILabel.measuredWidth(of: text, font: .preferredFont(forTextStyle: .body)), height: 24.5)
++        case .label(let text): return CGSize(width: UILabel.measuredWidth(of: text, font: .preferredFont(forTextStyle: .body)), height: recordedHeight(24.5, body: 1))
+         default: return .zero
+         }
+     }
 diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/UIAlertController.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/UIAlertController.swift
-index 07ed730..0fc0b30 100644
+index 07ed730..df272a7 100644
 --- a/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/UIAlertController.swift
 +++ b/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/UIAlertController.swift
 @@ -119,8 +119,13 @@ open class UIAlertController: UIViewController {
@@ -953,6 +1046,53 @@ index 07ed730..0fc0b30 100644
  
      /// The actions in the order shown: the cancel action last (and, side by side, first on the
      /// left as the filled button); an anchored sheet shows no cancel action (a tap outside
+@@ -174,15 +179,15 @@ final class AlertCardView: UIView {
+         if controller.preferredStyle == .actionSheet {
+             guard hasTitle || hasMessage else { return 0 }
+             var height: CGFloat = 24
+-            if hasTitle { height += max(21, messageStyleHeight(titleLabel, width: width)) }
+-            if hasMessage { height += (hasTitle ? 4 : 0) + max(21, messageStyleHeight(messageLabel, width: width)) }
++            if hasTitle { height += messageStyleHeight(titleLabel, width: width) }
++            if hasMessage { height += (hasTitle ? 4 : 0) + messageStyleHeight(messageLabel, width: width) }
+             // An anchored sheet's actions start 26 under the title (a 71 pt header), 19 otherwise.
+             return height + (controller.isAnchored ? 26 : 19)
+         }
+         guard hasTitle || hasMessage else { return 0 }
+         var height: CGFloat = 21.5
+-        if hasTitle { height += max(24.5, lines(titleLabel, width: width) * 24.5) }
+-        if hasMessage { height += (hasTitle ? 4.5 : 0) + max(23, lines(messageLabel, width: width) * 23) }
++        if hasTitle { height += lines(titleLabel, width: width) * recordedHeight(24.5, body: 1) }
++        if hasMessage { height += (hasTitle ? 4.5 : 0) + lines(messageLabel, width: width) * recordedHeight(23, subheadline: 1) }
+         // Text fields under a title alone sit 18 below it (uikit/alert/textfields: 64), 10.5 otherwise.
+         return height + (hasTitle && !hasMessage && !(controller.textFields ?? []).isEmpty ? 18 : 10.5)
+     }
+@@ -203,7 +208,7 @@ final class AlertCardView: UIView {
+         return max(1, (fitted.height / (label.font.lineHeight + label.font.leading)).rounded())
+     }
+ 
+-    private func messageStyleHeight(_ label: UILabel, width: CGFloat) -> CGFloat { lines(label, width: width) * 21 }
++    private func messageStyleHeight(_ label: UILabel, width: CGFloat) -> CGFloat { lines(label, width: width) * recordedHeight(21, subheadline: 1) }
+ 
+     override func layoutSubviews() {
+         super.layoutSubviews()
+@@ -214,7 +219,7 @@ final class AlertCardView: UIView {
+         messageLabel.textColor = sheet ? .secondaryLabel : .label
+         var y: CGFloat = sheet ? 24 : 21.5
+         if !(controller.title ?? "").isEmpty {
+-            let height = sheet ? max(21, messageStyleHeight(titleLabel, width: width)) : max(24.5, lines(titleLabel, width: width) * 24.5)
++            let height = sheet ? messageStyleHeight(titleLabel, width: width) : lines(titleLabel, width: width) * recordedHeight(24.5, body: 1)
+             titleLabel.frame = CGRect(x: 28, y: y, width: width, height: height)
+             titleLabel.isHidden = false
+             y += height + (sheet ? 4 : 4.5)
+@@ -222,7 +227,7 @@ final class AlertCardView: UIView {
+             titleLabel.isHidden = true
+         }
+         if !(controller.message ?? "").isEmpty {
+-            let height = sheet ? max(21, messageStyleHeight(messageLabel, width: width)) : max(23, lines(messageLabel, width: width) * 23)
++            let height = sheet ? messageStyleHeight(messageLabel, width: width) : lines(messageLabel, width: width) * recordedHeight(23, subheadline: 1)
+             messageLabel.frame = CGRect(x: 28, y: y, width: width, height: height)
+             messageLabel.isHidden = false
+         } else {
 @@ -304,6 +309,13 @@ final class AlertActionButton: UIControl {
          addSubview(label)
      }
@@ -989,6 +1129,55 @@ index 75985e2..c8a47d9 100644
          return item?.primaryAction == nil && item?.action is Selector
          #else
          return false
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/UITableView.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/UITableView.swift
+index 4abc9e7..494763d 100644
+--- a/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/UITableView.swift
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/Containers/UITableView.swift
+@@ -1469,7 +1469,7 @@ open class UITableViewCell: UIView {
+             // a collection cell adds nothing, hostingcollection: 56, 90, 130).
+             let fitted = content.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+             // A sidebar cell is as tall as its content (53 for a line; uikit/table/rest).
+-            let minimum: CGFloat = (content as? UIListContentView)?.isSidebar == true ? 0 : 56
++            let minimum: CGFloat = (content as? UIListContentView)?.isSidebar == true ? 0 : recordedHeight(56, body: 1)
+             return max(minimum, fitted) + (content is any _HostedCellContentView ? 1 : 0)
+         }
+         if contentView.subviews.contains(where: { !$0.translatesAutoresizingMaskIntoConstraints }) {
+@@ -1484,9 +1484,9 @@ open class UITableViewCell: UIView {
+             let contentWidth = accessory.width > 0 ? width - (accessoryType == .checkmark ? 18.5 : 16) - accessory.width : width
+             let labelWidth = contentWidth - 32 - (imageView?.image.map { $0.size.width + 16 } ?? 0)
+             let text = title.sizeThatFits(CGSize(width: labelWidth, height: .greatestFiniteMagnitude)).height
+-            return max(56, text + 2 * Self.wrappingTextMargin)
++            return max(recordedHeight(56, body: 1), text + 2 * Self.wrappingTextMargin)
+         }
+-        return style == .subtitle ? 73 : 56
++        return style == .subtitle ? recordedHeight(73, body: 1, subheadline: 1) : recordedHeight(56, body: 1)
+     }
+ 
+     /// Above and below a default cell's wrapping text label (uikit/table/selfsizing: three
+@@ -1599,19 +1599,19 @@ open class UITableViewCell: UIView {
+             title.frame = CGRect(x: x, y: 0, width: contentWidth - x - trailing, height: bounds.height)
+         case .subtitle:
+             let titleWidth = title.intrinsicContentSize.width
+-            title.frame = CGRect(x: x, y: 11, width: min(titleWidth, contentWidth - x - 16), height: 24.5)
++            title.frame = CGRect(x: x, y: 11, width: min(titleWidth, contentWidth - x - 16), height: recordedHeight(24.5, body: 1))
+             if let detail = detailTextLabel {
+                 let detailWidth = detail.intrinsicContentSize.width
+-                detail.frame = CGRect(x: x, y: 38.5, width: min(detailWidth, contentWidth - x - 16), height: 21)
++                detail.frame = CGRect(x: x, y: recordedHeight(38.5, body: 1), width: min(detailWidth, contentWidth - x - 16), height: recordedHeight(21, subheadline: 1))
+             }
+         case .value1, .value2:
+             let titleWidth = title.intrinsicContentSize.width
+-            title.frame = CGRect(x: x, y: 16, width: min(titleWidth, contentWidth - x - 16), height: 24.5)
++            title.frame = CGRect(x: x, y: 16, width: min(titleWidth, contentWidth - x - 16), height: recordedHeight(24.5, body: 1))
+             if let detail = detailTextLabel {
+                 let detailWidth = detail.intrinsicContentSize.width
+                 // The detail ends 16 from the row's right, or 8 before the accessory.
+                 let right = accessory.width > 0 ? contentWidth - 8 : contentWidth - 16
+-                detail.frame = CGRect(x: right - detailWidth, y: 16, width: detailWidth, height: 24.5)
++                detail.frame = CGRect(x: right - detailWidth, y: 16, width: detailWidth, height: recordedHeight(24.5, body: 1))
+                 detail.textAlignment = .right
+             }
+         }
 diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Controls/UIControl.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Controls/UIControl.swift
 index b5c0620..50eb8dd 100644
 --- a/Packages/UIKitWeb/Sources/UIKitWebCore/Controls/UIControl.swift
@@ -1284,6 +1473,59 @@ index c8e2c97..bf6edb2 100644
              list.append(.beginBlend(.destinationOut, bounds: rect))
              list.append(.fillRect(rect, .black))
              list.append(.endGroup)
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Values/RecordedLines.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Values/RecordedLines.swift
+new file mode 100644
+index 0000000..cb02587
+--- /dev/null
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/Values/RecordedLines.swift
+@@ -0,0 +1,7 @@
++// Heights the simulator measured around a line of text, on a page that sets its lines closer
++// (`SystemFontMetricsTables.usesPublishedLeading`): they lose what the line loses.
++
++/// A measured height that holds `body` lines of the body style and `subheadline` lines of the subheadline style.
++func recordedHeight(_ height: CGFloat, body: Int = 0, subheadline: Int = 0) -> CGFloat {
++    height - CGFloat(body) * SystemFontMetricsTables.iOSRecordedExtra(.body) - CGFloat(subheadline) * SystemFontMetricsTables.iOSRecordedExtra(.subheadline)
++}
+diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Values/UIFont.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Values/UIFont.swift
+index 18ea9b2..41b3e22 100644
+--- a/Packages/UIKitWeb/Sources/UIKitWebCore/Values/UIFont.swift
++++ b/Packages/UIKitWeb/Sources/UIKitWebCore/Values/UIFont.swift
+@@ -215,17 +215,25 @@ public final class UIFont: UIObjectBase, @unchecked Sendable {
+         return UIFontMetricsTable.textStyles[textStyle.tableName]
+     }
+ 
++    /// Apple's published distance between a text style's lines, where a page uses it
++    /// (`SystemFontMetricsTables.usesPublishedLeading`).
++    private var publishedLeading: CGFloat? {
++        guard SystemFontMetricsTables.usesPublishedLeading, let textStyle, styleMetrics != nil,
++              let style = FontTextStyle.allCases.first(where: { "\($0)" == textStyle.tableName }) else { return nil }
++        return SystemFontMetricsTables.iOSPublishedLeading(style, category: scaledCategory?.shortName)
++    }
++
+     /// SF's hhea ratios of the point size for a sized font (SF Mono shares them; measured on
+     /// uikit/label/fonts); a text style's own values; a bundled font's hhea table through the
+     /// asset catalog.
+     public var ascender: CGFloat {
+-        if let styleMetrics { return weightedStyle ? pointSize * 18.3257517737745 / 17 : styleMetrics.ascender }
++        if let styleMetrics, publishedLeading == nil { return weightedStyle ? pointSize * 18.3257517737745 / 17 : styleMetrics.ascender }
+         if let custom = customResource { return pointSize * custom.ascender / custom.unitsPerEm }
+         return pointSize * UIFontMetricsTable.ascender
+     }
+     /// Negative, as UIKit reports it.
+     public var descender: CGFloat {
+-        if let styleMetrics { return weightedStyle ? -pointSize * 5.961357601225502 / 17 : styleMetrics.descender }
++        if let styleMetrics, publishedLeading == nil { return weightedStyle ? -pointSize * 5.961357601225502 / 17 : styleMetrics.descender }
+         if let custom = customResource { return pointSize * custom.descender / custom.unitsPerEm }
+         return -pointSize * UIFontMetricsTable.descender
+     }
+@@ -253,6 +261,7 @@ public final class UIFont: UIObjectBase, @unchecked Sendable {
+     /// Zero for a sized font; a text style's leading spaces its lines (caption2's is negative);
+     /// a bundled font's line gap.
+     public var leading: CGFloat {
++        if let publishedLeading { return publishedLeading - lineHeight }
+         if let styleMetrics { return styleMetrics.leading }
+         if let custom = customResource { return pointSize * custom.lineGap / custom.unitsPerEm }
+         return 0
 diff --git a/Packages/UIKitWeb/Sources/UIKitWebCore/Views/UIResponder.swift b/Packages/UIKitWeb/Sources/UIKitWebCore/Views/UIResponder.swift
 index 4aa9e54..e3f33d3 100644
 --- a/Packages/UIKitWeb/Sources/UIKitWebCore/Views/UIResponder.swift
@@ -2387,7 +2629,7 @@ index 90c7db9..2a63c77 100644
              return "drawMesh(\(mesh.values.count) values \(r(rect)))"
          }
 diff --git a/Packages/WebGraphics/Sources/WebGraphics/Display/DisplayListEncoder.swift b/Packages/WebGraphics/Sources/WebGraphics/Display/DisplayListEncoder.swift
-index 27b7b20..24d421a 100644
+index 27b7b20..f191c4f 100644
 --- a/Packages/WebGraphics/Sources/WebGraphics/Display/DisplayListEncoder.swift
 +++ b/Packages/WebGraphics/Sources/WebGraphics/Display/DisplayListEncoder.swift
 @@ -53,6 +53,8 @@ public struct EncodedDisplayList: Equatable, Sendable {
@@ -2407,6 +2649,21 @@ index 27b7b20..24d421a 100644
                  out.ops.append(DisplayOp.drawMesh.rawValue); rect(r)
                  out.ops.append(Double(mesh.files.count)); for file in mesh.files { out.ops.append(intern(file)) }
                  out.ops.append(Double(mesh.values.count)); out.ops += mesh.values
+@@ -177,11 +180,11 @@ public enum DisplayListEncoder {
+     public static func cssFont(_ font: DisplayFont) -> String {
+         let family: String
+         switch font.family {
+-        case "system": family = "-apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', Roboto, sans-serif"
+-        case "system-rounded": family = "ui-rounded, -apple-system, system-ui, sans-serif"
++        case "system": family = "-apple-system, BlinkMacSystemFont, 'Demo Sans', system-ui, 'Segoe UI', Roboto, sans-serif"
++        case "system-rounded": family = "ui-rounded, 'SF Pro Rounded', 'Demo Rounded', -apple-system, BlinkMacSystemFont, 'Demo Sans', system-ui, sans-serif"
+         case "system-serif": family = "ui-serif, 'New York', Georgia, serif"
+         case "system-monospaced": family = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace"
+-        default: family = "'\(font.family)', -apple-system, system-ui, sans-serif"
++        default: family = "'\(font.family)', -apple-system, BlinkMacSystemFont, 'Demo Sans', system-ui, sans-serif"
+         }
+         let size = font.size == font.size.rounded() ? "\(Int(font.size))" : "\(font.size)"
+         let css = "\(font.italic ? "italic " : "")\(font.weight) \(size)px \(family)"
 @@ -301,7 +304,7 @@ public enum DisplayListDecoder {
                  out.append("drawImage \(file) @\(scale)x \(Int(pw))x\(Int(ph)) \(f(r))\(tile ? " tile" : "") insets \(insets)\(smoothing ? "" : " nearest")\(tintKind > 0 ? " tint " + tint : "")")
              case .drawBitmap:
@@ -2467,6 +2724,69 @@ index fb54c2e..21d8788 100644
  }
  
  extension HostedScene {
+diff --git a/Packages/WebGraphics/Sources/WebGraphics/Text/FontMetricsTable.swift b/Packages/WebGraphics/Sources/WebGraphics/Text/FontMetricsTable.swift
+index 640179c..369e066 100644
+--- a/Packages/WebGraphics/Sources/WebGraphics/Text/FontMetricsTable.swift
++++ b/Packages/WebGraphics/Sources/WebGraphics/Text/FontMetricsTable.swift
+@@ -122,10 +122,58 @@ public enum SystemFontMetricsTables {
+         return metrics
+     }
+ 
++    /// Whether iOS text styles take Apple's published line spacing instead of the recorded one.
++    ///
++    /// The simulator the goldens come from set its text styles looser, by a whole number of points
++    /// for every style (body: a line every 26 pt where Apple's table says 22, large title 49 for
++    /// 41), as iOS does for languages with tall scripts. The goldens keep the recorded values; a
++    /// page shows what an iPhone in English shows.
++    nonisolated(unsafe) public static var usesPublishedLeading = false
++
++    /// Apple's line spacing of each text style at the default size (Human Interface Guidelines,
++    /// Typography, iOS). At the other sizes it is in the same proportion to the recorded one.
++    static let iOSPublishedLeading: [FontTextStyle: CGFloat] = [
++        .largeTitle: 41, .title: 34, .title2: 28, .title3: 25, .headline: 22, .subheadline: 20,
++        .body: 22, .callout: 21, .footnote: 18, .caption: 16, .caption2: 13,
++    ]
++
++    /// How much taller a style's line is in the recorded sizes than on the page: what a row or a
++    /// panel measured around that line loses. Nothing where the recorded lines are used.
++    public static func iOSRecordedExtra(_ style: FontTextStyle) -> CGFloat {
++        guard usesPublishedLeading, let published = iOSPublishedLeading[style], let recorded = iOSDynamicTypeSizes[style]?["L"] else { return 0 }
++        return (recorded.lineHeight - published).rounded()
++    }
++
++    /// The published distance between the lines of a text style, at a Dynamic Type category or the default.
++    public static func iOSPublishedLeading(_ style: FontTextStyle, category: String? = nil) -> CGFloat? {
++        guard let large = iOSPublishedLeading[style] else { return nil }
++        guard let category, let sizes = iOSDynamicTypeSizes[style], let scaled = sizes[category], let recorded = sizes["L"] else { return large }
++        return (scaled.lineHeight * large / recorded.lineHeight).rounded()
++    }
++
++    /// A text style with the published spacing: one line is as tall as at the same point size
++    /// without a style, and only the distance between lines is the style's own.
++    public static func publishedMetrics(for font: ResolvedFont) -> SystemFontMetrics? {
++        guard font.profile == "iOS", let style = font.textStyle, let leading = iOSPublishedLeading(style, category: font.sizeCategory) else { return nil }
++        var plain = font
++        plain.textStyle = nil
++        plain.sizeCategory = nil
++        var metrics = defaultDesignMetrics(for: plain)
++        // SF's hhea ascent and descent, which the measured sizes follow to the half point.
++        let ascent = font.size * 1950 / 2048, height = font.size * 2444 / 2048
++        metrics.lineHeight = (height * 2).rounded(.up) / 2
++        metrics.baseline = (ascent * 2).rounded() / 2
++        metrics.unroundedLineHeight = height
++        metrics.linePitch = leading
++        metrics.textToText = max(0, ((leading - height) * 2).rounded(.up) / 2)
++        return metrics
++    }
++
+     private static func defaultDesignMetrics(for font: ResolvedFont) -> SystemFontMetrics {
+         // A bundled custom font: its own tables (unknown families fall through to the system's).
+         if !font.family.hasPrefix("system"), let custom = CustomFontRegistry.metrics(for: font) { return custom }
+         let iOS = font.profile == "iOS"
++        if usesPublishedLeading, let metrics = publishedMetrics(for: font) { return metrics }
+         let styleMetrics = iOS ? Self.iOSTextStyleMetrics : Self.macOSTextStyleMetrics
+         let weightOverrides = iOS ? Self.iOSTextStyleWeightOverrides : Self.macOSTextStyleWeightOverrides
+         // A text style at another Dynamic Type category: the category's measured line (iOS only;
 diff --git a/Packages/WebGraphics/Sources/WebGraphics/Text/SystemSymbolGlyphs.swift b/Packages/WebGraphics/Sources/WebGraphics/Text/SystemSymbolGlyphs.swift
 index db5b136..5ded9ba 100644
 --- a/Packages/WebGraphics/Sources/WebGraphics/Text/SystemSymbolGlyphs.swift
@@ -3796,10 +4116,16 @@ index c566c55..ca23a3a 100644
              cairo_restore(context)
              cairo_surface_destroy(surface)
 diff --git a/Packages/WebGraphics/Sources/WebGraphicsCanvas/CanvasHost.swift b/Packages/WebGraphics/Sources/WebGraphicsCanvas/CanvasHost.swift
-index 37a1f2b..104dc1b 100644
+index 37a1f2b..9bdd905 100644
 --- a/Packages/WebGraphics/Sources/WebGraphicsCanvas/CanvasHost.swift
 +++ b/Packages/WebGraphics/Sources/WebGraphicsCanvas/CanvasHost.swift
-@@ -155,12 +155,16 @@ public final class CanvasSceneHost {
+@@ -150,17 +150,22 @@ public final class CanvasSceneHost {
+         _ = container.appendChild!(urgentAnnouncer)
+ 
+         requestedPlatform = Self.requestedPlatform(window: window, container: container)
++        SystemFontMetricsTables.usesPublishedLeading = requestedPlatform == "ios"
+         hasCoarsePointer = window.matchMedia?("(pointer: coarse)").object?.matches.boolean ?? false
+         scene.textEngine = Canvas2DTextEngine(context: context, bridge: bridge)
          scene.assetCatalog = Self.assetCatalog(from: window.__swiftuiwebAssets)
          // The app's languages reach `Bundle.main` (EnvironmentOverrides lists them, decision 0021).
          Bundle._hostLocalizations = (languages: scene.assetCatalog.localizations, source: scene.assetCatalog.sourceLanguage)
@@ -3816,7 +4142,7 @@ index 37a1f2b..104dc1b 100644
                  self?.scene.imageLoadDidFinish()
                  self?.scheduleFrame()
              }
-@@ -191,11 +195,8 @@ public final class CanvasSceneHost {
+@@ -191,11 +196,8 @@ public final class CanvasSceneHost {
          // A recorded drawing becomes PNG data through a canvas of its own (`UIImage.pngData()`).
          let painterBridge = bridge
          scene.imageRasterizer = { list, size, scale in
@@ -3830,17 +4156,31 @@ index 37a1f2b..104dc1b 100644
                    let comma = url.firstIndex(of: ",") else { return nil }
              return Data(base64Encoded: String(url[url.index(after: comma)...]))
          }
-@@ -240,7 +241,8 @@ public final class CanvasSceneHost {
+@@ -233,14 +235,20 @@ public final class CanvasSceneHost {
+         // The scene phase: the page's visibility and the window's focus; the URL's fragment at
+         // launch and later changes reach `onOpenURL`.
+         scene.hostIsVisible = document.visibilityState.string != "hidden"
+-        scene.hostIsFocused = document.hasFocus.function.map { _ in document.hasFocus!().boolean ?? true } ?? true
++        // An app on iOS is active while it is on screen: no other window can take its focus. A demo in
++        // a frame of another page may never get the focus, and would stand still.
++        let followsFocus = requestedPlatform != "ios"
++        scene.hostIsFocused = !followsFocus || (document.hasFocus.function.map { _ in document.hasFocus!().boolean ?? true } ?? true)
+         on(document, "visibilitychange") { [weak self] _ in
+             guard let self else { return }
+             self.scene.hostIsVisible = self.document.visibilityState.string != "hidden"
              self.scheduleFrame()
          }
-         on(window, "focus") { [weak self] _ in self?.scene.hostIsFocused = true; self?.scheduleFrame() }
+-        on(window, "focus") { [weak self] _ in self?.scene.hostIsFocused = true; self?.scheduleFrame() }
 -        on(window, "blur") { [weak self] _ in self?.scene.hostIsFocused = false; self?.scheduleFrame() }
-+        // The page itself keeps the focus when a frame in it (a web view) takes it.
-+        on(window, "blur") { [weak self] _ in self?.scene.hostIsFocused = self?.document.hasFocus!().boolean ?? false; self?.scheduleFrame() }
++        if followsFocus {
++            on(window, "focus") { [weak self] _ in self?.scene.hostIsFocused = true; self?.scheduleFrame() }
++            // The page itself keeps the focus when a frame in it (a web view) takes it.
++            on(window, "blur") { [weak self] _ in self?.scene.hostIsFocused = self?.document.hasFocus!().boolean ?? false; self?.scheduleFrame() }
++        }
          if let location = window.location.object, let href = location.href.string, let hash = location["hash"].string, !hash.isEmpty {
              scene.handleOpenURL(href)
          }
-@@ -336,6 +338,48 @@ public final class CanvasSceneHost {
+@@ -336,6 +344,48 @@ public final class CanvasSceneHost {
          return forced?.lowercased()
      }
  
@@ -3889,7 +4229,7 @@ index 37a1f2b..104dc1b 100644
      /// The catalog `scripts/assets.py --js` published as `window.__swiftuiwebAssets`, or an empty
      /// one when the page has no manifest script.
      static func assetCatalog(from manifest: JSValue) -> AssetCatalog {
-@@ -734,14 +778,34 @@ public final class CanvasSceneHost {
+@@ -734,14 +784,34 @@ public final class CanvasSceneHost {
          }
      }
  
@@ -3927,7 +4267,7 @@ index 37a1f2b..104dc1b 100644
          let newWidth = container.clientWidth.number ?? 0
          let newHeight = container.clientHeight.number ?? 0
          let newDPR = window.devicePixelRatio.number ?? 1
-@@ -794,6 +858,7 @@ public final class CanvasSceneHost {
+@@ -794,6 +864,7 @@ public final class CanvasSceneHost {
          frameGapMillis = lastFrameTime.map { (time - $0) * 1000 } ?? 0
          let elapsed = lastFrameTime.map { min(0.1, time - $0) } ?? 0
          advanceScriptedDrag(time: time)
@@ -3935,7 +4275,7 @@ index 37a1f2b..104dc1b 100644
          let animating = scene.advanceFrame(elapsed: elapsed)
          lastFrameTime = time
          guard needsLayout || scene.needsFrame else {
-@@ -816,6 +881,7 @@ public final class CanvasSceneHost {
+@@ -816,6 +887,7 @@ public final class CanvasSceneHost {
          overlayStart = painted
          updateOverlay()
          updateHostElements()
@@ -3943,7 +4283,7 @@ index 37a1f2b..104dc1b 100644
          mark(nil)
          lastDisplayList = list
          frameCount += 1
-@@ -1278,17 +1344,15 @@ public final class CanvasSceneHost {
+@@ -1278,17 +1350,15 @@ public final class CanvasSceneHost {
      /// milliseconds (the rest of the phase is the encode and the bridge).
      @discardableResult
      private func paint(_ list: DisplayList) -> Double {
@@ -3968,7 +4308,7 @@ index 37a1f2b..104dc1b 100644
          let strings = JSObject.global.Array.function!.new()
          for s in encoded.strings { _ = strings.push!(s) }
          let bitmaps = JSObject.global.Array.function!.new()
-@@ -1296,13 +1360,48 @@ public final class CanvasSceneHost {
+@@ -1296,13 +1366,48 @@ public final class CanvasSceneHost {
              let object = JSObject.global.Object.function!.new()
              object.width = .number(Double(bitmap.width))
              object.height = .number(Double(bitmap.height))
@@ -8884,10 +9224,24 @@ index 90a6234..7d75d52 100644
  }
  
 diff --git a/Sources/SwiftUIWebCanvas/Canvas.swift b/Sources/SwiftUIWebCanvas/Canvas.swift
-index 974b559..381376d 100644
+index 974b559..796b4cb 100644
 --- a/Sources/SwiftUIWebCanvas/Canvas.swift
 +++ b/Sources/SwiftUIWebCanvas/Canvas.swift
-@@ -45,6 +45,10 @@ public final class CanvasHost {
+@@ -1,4 +1,5 @@
+ import SwiftUIWebCore
++import SwiftUIWebUIKit
+ #if os(WASI)
+ import JavaScriptEventLoop
+ import JavaScriptKit
+@@ -33,6 +34,7 @@ public final class CanvasHost {
+         SecurityHost.install()
+         RegexHost.install()
+         AuthenticationHost.install()
++        _installBarAppearances()
+         let host = CanvasHost()
+         KeyboardHost.install()
+         let windows = windows()
+@@ -45,6 +47,10 @@ public final class CanvasHost {
          host.runtime.documentOpenHandler = { [weak host] types, completion in host?.host.openFile(extensions: types.compactMap(\.preferredFilenameExtension), completion: completion) }
          host.runtime.documentSaveHandler = { [weak host] data, name, _, _ in host?.host.download(Array(data), name: name); return nil }
          host.runtime.installWindows(windows)
@@ -8899,10 +9253,47 @@ index 974b559..381376d 100644
          // An app-level `@StateObject` or `@State` change re-reads the app's body (decision 0021).
          _appRemount = (host.runtime, { [weak host] in host?.mount(root()) })
 diff --git a/Sources/SwiftUIWebCore/API/Button.swift b/Sources/SwiftUIWebCore/API/Button.swift
-index 44956b1..7b869e2 100644
+index 44956b1..7b4c4f7 100644
 --- a/Sources/SwiftUIWebCore/API/Button.swift
 +++ b/Sources/SwiftUIWebCore/API/Button.swift
-@@ -210,7 +210,7 @@ public protocol ButtonStyle {
+@@ -74,7 +74,7 @@ public struct Button<Label: View>: View {
+                 .layoutValue(key: _ButtonRoleKey.self, value: role)
+         } else {
+             let configuration = ButtonStyleConfiguration(
+-                label: ButtonStyleConfiguration.Label(AnyView(label)), isPressed: isPressed, role: role, _labelIsImage: Label.self == Image.self)
++                label: ButtonStyleConfiguration.Label(AnyView(label)), isPressed: isPressed, role: role, _labelIsImage: _barIcon(of: Label.self) == .image, _labelIsIconLabel: _barIcon(of: Label.self) == .label)
+             // The role travels as a layout value for layouts that order or hide actions by it (iOS alerts).
+             _ButtonHost(action: action, isPressed: $isPressed, label: AnyView(style.makeBodyErased(configuration)))
+                 .layoutValue(key: _ButtonRoleKey.self, value: role)
+@@ -196,6 +196,27 @@ public struct ButtonStyleConfiguration {
+     /// Whether the button's label is an `Image` alone: an iOS bar button sizes a symbol
+     /// differently from a title (`_IOSBarButtonStyle`).
+     package var _labelIsImage = false
++    /// Whether it is a `Label` with an `Image`, which a bar shows as the image alone.
++    package var _labelIsIconLabel = false
++}
++
++/// What a bar shows of a button's label: an image, or a `Label` whose icon is one. Modifiers that
++/// only write the environment (a colour, a font) or accessibility leave it what it is.
++package enum _BarIcon { case none, image, label }
++
++package protocol _BarIconProviding { nonisolated static var _barIcon: _BarIcon { get } }
++
++package func _barIcon(of type: Any.Type) -> _BarIcon { (type as? any _BarIconProviding.Type)?._barIcon ?? .none }
++
++extension Image: _BarIconProviding { package nonisolated static var _barIcon: _BarIcon { .image } }
++extension Label: _BarIconProviding { package nonisolated static var _barIcon: _BarIcon { Icon.self == Image.self ? .label : .none } }
++extension ModifiedContent: _BarIconProviding {
++    package nonisolated static var _barIcon: _BarIcon {
++        guard Modifier.self is any _EnvironmentModifier.Type || Modifier.self == AccessibilityAttachmentModifier.self else { return .none }
++        // A label may have been given a style, which decides what it shows.
++        if case .image = SwiftUIWebCore._barIcon(of: Content.self) { return .image }
++        return Modifier.self == AccessibilityAttachmentModifier.self ? SwiftUIWebCore._barIcon(of: Content.self) : .none
++    }
+ }
+ 
+ /// A type that applies standard interaction behavior and a custom appearance to all buttons
+@@ -210,7 +231,7 @@ public protocol ButtonStyle {
  extension ButtonStyle {
      @MainActor
      package func makeBodyErased(_ configuration: Configuration) -> AnyView {
@@ -8911,7 +9302,7 @@ index 44956b1..7b869e2 100644
      }
  }
  
-@@ -243,7 +243,7 @@ public protocol PrimitiveButtonStyle {
+@@ -243,7 +264,7 @@ public protocol PrimitiveButtonStyle {
  extension PrimitiveButtonStyle {
      @MainActor
      package func makeBodyErased(_ configuration: Configuration) -> AnyView {
@@ -9378,15 +9769,59 @@ index d0f5e33..6b29b67 100644
  
  extension Link where Label == Text {
 diff --git a/Sources/SwiftUIWebCore/API/Menu.swift b/Sources/SwiftUIWebCore/API/Menu.swift
-index 1e533ea..b0aa539 100644
+index 1e533ea..a521f23 100644
 --- a/Sources/SwiftUIWebCore/API/Menu.swift
 +++ b/Sources/SwiftUIWebCore/API/Menu.swift
-@@ -170,7 +170,7 @@ public protocol MenuStyle {
+@@ -38,7 +38,7 @@ public struct Menu<Label: View, Content: View>: View {
+             _SubmenuHost(label: AnyView(label), content: AnyView(content))
+         } else {
+             let configuration = MenuStyleConfiguration(label: AnyView(label), content: AnyView(content), primaryAction: primaryAction,
+-                                                       indicator: indicator != .hidden)
++                                                       indicator: indicator != .hidden, _labelIcon: _barIcon(of: Label.self))
+             style.makeBodyErased(configuration)
+         }
+     }
+@@ -141,12 +141,15 @@ public struct MenuStyleConfiguration {
+     public let content: Content
+     package let primaryAction: _ActionBox?
+     package let indicator: Bool
++    /// Whether the label is an image, which a bar shows in a round button.
++    package let _labelIcon: _BarIcon
+ 
+-    package init(label: AnyView, content: AnyView, primaryAction: _ActionBox?, indicator: Bool) {
++    package init(label: AnyView, content: AnyView, primaryAction: _ActionBox?, indicator: Bool, _labelIcon: _BarIcon = .none) {
+         self.label = Label(view: label)
+         self.content = Content(view: content)
+         self.primaryAction = primaryAction
+         self.indicator = indicator
++        self._labelIcon = _labelIcon
+     }
+ }
+ 
+@@ -170,7 +173,7 @@ public protocol MenuStyle {
  extension MenuStyle {
      @MainActor
      package func makeBodyErased(_ configuration: Configuration) -> AnyView {
 -        AnyView(makeBody(configuration: configuration))
 +        _styleBody(self, configuration) { $0.makeBody(configuration: $1) }
+     }
+ }
+ 
+@@ -332,13 +335,16 @@ public struct _MenuHost {
+     package let primaryAction: _ActionBox?
+     package let indicator: Bool
+     package let bordered: Bool
++    /// In an iOS bar the label has the colour of the bar's buttons.
++    package let inBar: Bool
+ 
+-    package init(label: AnyView, content: AnyView, primaryAction: _ActionBox?, indicator: Bool, bordered: Bool) {
++    package init(label: AnyView, content: AnyView, primaryAction: _ActionBox?, indicator: Bool, bordered: Bool, inBar: Bool = false) {
+         self.label = label
+         self.content = content
+         self.primaryAction = primaryAction
+         self.indicator = indicator
+         self.bordered = bordered
++        self.inBar = inBar
      }
  }
  
@@ -9404,9 +9839,32 @@ index 5d62fbf..3201276 100644
  
      @ViewBuilder private var _splitBody: some View {
 diff --git a/Sources/SwiftUIWebCore/API/Presentation.swift b/Sources/SwiftUIWebCore/API/Presentation.swift
-index 61e814c..d86a3d2 100644
+index 61e814c..85d2c04 100644
 --- a/Sources/SwiftUIWebCore/API/Presentation.swift
 +++ b/Sources/SwiftUIWebCore/API/Presentation.swift
+@@ -442,8 +442,8 @@ private struct _AlertBody: View {
+         let m = profile.metrics
+         if profile.isIOS {
+             VStack(alignment: .leading, spacing: 0) {
+-                title.font(.system(size: m.alertTitleSize, weight: Font.Weight(m.alertTitleFontWeight))).lineSpacing(m.alertTitleLineSpacing).padding(.horizontal, m.alertTextInset).padding(.bottom, m.alertTitleMessageGap)
+-                message.font(.system(size: m.alertMessageSize)).lineSpacing(m.alertMessageLineSpacing).foregroundStyle(m.alertPlainButtonColorIsAccent ? Color.primary : Color.secondary).padding(.horizontal, m.alertTextInset)
++                title.font(.system(size: m.alertTitleSize, weight: Font.Weight(m.alertTitleFontWeight))).lineSpacing(m.alertTitleLineSpacing - SystemFontMetricsTables.iOSRecordedExtra(.headline)).padding(.horizontal, m.alertTextInset).padding(.bottom, m.alertTitleMessageGap)
++                message.font(.system(size: m.alertMessageSize)).lineSpacing(m.alertMessageLineSpacing - SystemFontMetricsTables.iOSRecordedExtra(.subheadline)).foregroundStyle(m.alertPlainButtonColorIsAccent ? Color.primary : Color.secondary).padding(.horizontal, m.alertTextInset)
+                 // Two buttons share a row (4 further in on iOS 27); one or three or more stack.
+                 _AlertActionsLayout(vertical: false, spacing: m.alertButtonGap, stackedSpacing: m.alertStackedButtonGap, rowInset: m.alertRowButtonInset, height: m.alertButtonHeight) { actions }
+                     .buttonStyle(_AlertButtonStyle(height: m.alertButtonHeight, fillAlpha: m.alertButtonFillAlpha, destructive: m.alertDestructiveColor, size: m.alertTitleSize, dialog: false,
+@@ -514,9 +514,9 @@ extension _DialogContent: View {
+         if profile.isIOS {
+             VStack(alignment: .leading, spacing: 0) {
+                 if let title {
+-                    title.font(.system(size: m.dialogTitleSize, weight: Font.Weight(m.alertTitleFontWeight))).lineSpacing(m.alertTitleLineSpacing).padding(.horizontal, m.dialogTextInset).padding(.bottom, m.dialogTitleMessageGap)
++                    title.font(.system(size: m.dialogTitleSize, weight: Font.Weight(m.alertTitleFontWeight))).lineSpacing(m.alertTitleLineSpacing - SystemFontMetricsTables.iOSRecordedExtra(.headline)).padding(.horizontal, m.dialogTextInset).padding(.bottom, m.dialogTitleMessageGap)
+                 }
+-                message.font(.system(size: m.dialogMessageSize)).lineSpacing(m.alertMessageLineSpacing).foregroundStyle(m.alertPlainButtonColorIsAccent ? Color.primary : Color.secondary).padding(.horizontal, m.dialogTextInset)
++                message.font(.system(size: m.dialogMessageSize)).lineSpacing(m.alertMessageLineSpacing - SystemFontMetricsTables.iOSRecordedExtra(.subheadline)).foregroundStyle(m.alertPlainButtonColorIsAccent ? Color.primary : Color.secondary).padding(.horizontal, m.dialogTextInset)
+                 _AlertActionsLayout(vertical: true, spacing: m.dialogButtonGap, stackedSpacing: m.dialogButtonGap, rowInset: 0, height: m.dialogButtonHeight) { actions }
+                     .buttonStyle(_AlertButtonStyle(height: m.dialogButtonHeight, fillAlpha: m.dialogButtonFillAlpha, destructive: m.alertDestructiveColor, size: m.dialogTitleSize, dialog: true,
+                                                    cancelFilled: m.alertCancelFilled, plainIsAccent: m.alertPlainButtonColorIsAccent,
 @@ -578,8 +578,8 @@ package struct _AlertButtonStyle: ButtonStyle {
  /// Places alert actions: in a row sharing the width with the cancel button first, or stacked
  /// full width with cancel buttons left out (iOS dialogs).
@@ -9757,9 +10215,22 @@ index e48fa72..320c732 100644
          return list
      }
 diff --git a/Sources/SwiftUIWebCore/Platform/PlatformMetrics.swift b/Sources/SwiftUIWebCore/Platform/PlatformMetrics.swift
-index 2a301d0..052c5f0 100644
+index 2a301d0..792a0e2 100644
 --- a/Sources/SwiftUIWebCore/Platform/PlatformMetrics.swift
 +++ b/Sources/SwiftUIWebCore/Platform/PlatformMetrics.swift
+@@ -1136,9 +1136,9 @@ package final class PlatformMetricsTable: @unchecked Sendable {
+     package var navigationBarItemWeight: Font.Weight = .medium             // stems 1.81 pt at 17 pt (regular 1.45, semibold 2.07)
+     package var navigationBarGroupSpacing: CGFloat = 16                    // between a group's buttons, which share one capsule
+     package var navigationBarGroupItemPadding: CGFloat = 6.75              // a symbol's width at the large scale and this either side (a plus: 37)
+-    package var navigationBarGlassRimAlpha = 18.0 / 255                    // the rim along the flat sides (237 on white)
+-    package var navigationBarGlassRimEndAlpha = 65.0 / 255                 // ... and where the edge is vertical (190 on white)
+-    package var navigationBarGlassShadowAlpha = 0.03
++    package var navigationBarGlassShadowAlpha = 0.10                       // fitted to a phone's screen: 244 of 255 just under the button, 250 beside it,
++    package var navigationBarGlassShadowRadius: CGFloat = 18               // gone 48 pt from its edge
++    package var navigationBarGlassShadowOffset: CGFloat = 8
+     package var navigationBarTitleGap: CGFloat = 11.5                      // an inline title that does not fit centred starts this far after the leading glass (80 after 68.5)
+     package var bottomBarItemInset: CGFloat = 32                           // the bottom bar's frames from the window's sides (glass at 27.5)
+     package var navigationBarGroupTitlePadding: CGFloat = 7                // a title sharing a capsule: 7 either side, the cell at least 36 wide
 @@ -1160,6 +1160,10 @@ package final class PlatformMetricsTable: @unchecked Sendable {
      package var navigationBackChevronInk = RGBA(r: 15, g: 15, b: 15, a: 1)    // light: the label colour on the glass
      package var navigationBackChevronStroke: CGFloat = 3
@@ -9772,10 +10243,50 @@ index 2a301d0..052c5f0 100644
      package var navigationPushDim = 0.1                                       // black over the lower screen at the end of a push
      // Search (ios/search, iPhone SE simulator, iOS 26, 2026-10-04): a navigation stack's
 diff --git a/Sources/SwiftUIWebCore/Platform/PlatformMetricsAccessors.swift b/Sources/SwiftUIWebCore/Platform/PlatformMetricsAccessors.swift
-index 385ad36..20b5fea 100644
+index 385ad36..5c2c9ec 100644
 --- a/Sources/SwiftUIWebCore/Platform/PlatformMetricsAccessors.swift
 +++ b/Sources/SwiftUIWebCore/Platform/PlatformMetricsAccessors.swift
-@@ -882,6 +882,8 @@ extension PlatformMetrics {
+@@ -1,6 +1,9 @@
+ // Generated by scripts/platform-metrics-accessors.py from PlatformMetrics.swift. Do not edit by hand.
+ 
+ extension PlatformMetrics {
++    /// What a size measured around a line of text loses on a page, whose lines are closer.
++    private static func recordedExtra(_ style: FontTextStyle) -> CGFloat { SystemFontMetricsTables.iOSRecordedExtra(style) }
++
+     package static var defaultPadding: CGFloat { current.defaultPadding }
+     package static var scenePadding: CGFloat { current.scenePadding }
+     package static var defaultSpacing: CGFloat { current.defaultSpacing }
+@@ -127,7 +130,7 @@ extension PlatformMetrics {
+     package static var listBorderColor: Color { current.listBorderColor }
+     package static var listTopInset: CGFloat { current.listTopInset }
+     package static var listRowVerticalInset: CGFloat { current.listRowVerticalInset }
+-    package static var listRowMinimumHeight: CGFloat { current.listRowMinimumHeight }
++    package static var listRowMinimumHeight: CGFloat { current.listRowMinimumHeight - recordedExtra(.body) }
+     package static var listSidebarRowHeight: CGFloat { current.listSidebarRowHeight }
+     package static var listSidebarBackground: Color { current.listSidebarBackground }
+     package static var listSidebarForeground: Color { current.listSidebarForeground }
+@@ -158,7 +161,7 @@ extension PlatformMetrics {
+     package static var listLabelIsTitleHeight: Bool { current.listLabelIsTitleHeight }
+     package static var listIdealWidth: CGFloat { current.listIdealWidth }
+     package static var controlLabelSpacing: CGFloat { current.controlLabelSpacing }
+-    package static var popUpHeight: CGFloat { current.popUpHeight }
++    package static var popUpHeight: CGFloat { current.popUpHeight - recordedExtra(.body) }
+     package static var popUpBaseline: CGFloat { current.popUpBaseline }
+     package static var popUpTextInset: CGFloat { current.popUpTextInset }
+     package static var popUpChevronGap: CGFloat { current.popUpChevronGap }
+@@ -861,9 +864,9 @@ extension PlatformMetrics {
+     package static var navigationBarItemWeight: Font.Weight { current.navigationBarItemWeight }
+     package static var navigationBarGroupSpacing: CGFloat { current.navigationBarGroupSpacing }
+     package static var navigationBarGroupItemPadding: CGFloat { current.navigationBarGroupItemPadding }
+-    package static var navigationBarGlassRimAlpha: Double { current.navigationBarGlassRimAlpha }
+-    package static var navigationBarGlassRimEndAlpha: Double { current.navigationBarGlassRimEndAlpha }
+     package static var navigationBarGlassShadowAlpha: Double { current.navigationBarGlassShadowAlpha }
++    package static var navigationBarGlassShadowRadius: CGFloat { current.navigationBarGlassShadowRadius }
++    package static var navigationBarGlassShadowOffset: CGFloat { current.navigationBarGlassShadowOffset }
+     package static var navigationBarTitleGap: CGFloat { current.navigationBarTitleGap }
+     package static var bottomBarItemInset: CGFloat { current.bottomBarItemInset }
+     package static var navigationBarGroupTitlePadding: CGFloat { current.navigationBarGroupTitlePadding }
+@@ -882,6 +885,8 @@ extension PlatformMetrics {
      package static var navigationBackChevronInk: RGBA { current.navigationBackChevronInk }
      package static var navigationBackChevronStroke: CGFloat { current.navigationBackChevronStroke }
      package static var navigationPushDuration: Double { current.navigationPushDuration }
@@ -10351,10 +10862,18 @@ index ff2c412..43fd71c 100644
          guard let index = pressedRow else { return }
          let dx = point.x - pressStart.x, dy = point.y - pressStart.y
 diff --git a/Sources/SwiftUIWebCore/Runtime/MenuNodes.swift b/Sources/SwiftUIWebCore/Runtime/MenuNodes.swift
-index 01b10bb..4ebdcfa 100644
+index 01b10bb..1307d26 100644
 --- a/Sources/SwiftUIWebCore/Runtime/MenuNodes.swift
 +++ b/Sources/SwiftUIWebCore/Runtime/MenuNodes.swift
-@@ -249,6 +249,7 @@ extension Runtime {
+@@ -32,6 +32,7 @@ package final class MenuButtonNode: LayoutNode<_MenuHost>, _Interactive {
+         if plainLabel {
+             // iOS: the label in the body font and the accent colour, nothing around it.
+             environment.font = .body
++            if view.inBar, enabled { return environment }
+             environment.foregroundColor = enabled ? Color.accentColor : (environment.platformProfile.metrics.disabledInk ?? Color.primary.opacity(environment.platformProfile.metrics.menuDisabledLabelAlpha))
+             return environment
+         }
+@@ -249,6 +250,7 @@ extension Runtime {
      /// the deepest view under it that has one. Over a presentation it behaves as a primary press
      /// (a click outside a menu dismisses it).
      public func secondaryPointerDown(at point: CGPoint) {
@@ -10363,7 +10882,7 @@ index 01b10bb..4ebdcfa 100644
              let presented = presentationHit(at: point)
              if presented.handled { return }
 diff --git a/Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift b/Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift
-index d663831..07a59e8 100644
+index d663831..a060703 100644
 --- a/Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift
 +++ b/Sources/SwiftUIWebCore/Runtime/NavigationNodes.swift
 @@ -78,8 +78,15 @@ package final class NavigationStackNode: LayoutNode<_NavigationStackHost>, _Fram
@@ -10586,6 +11105,52 @@ index d663831..07a59e8 100644
          let ink = environment._isDark ? RGBA(r: 255, g: 255, b: 255) : RGBA(r: 0, g: 0, b: 0)
          let stops = [(0.0, 37.0), (0.25, 34.0), (0.5, 24.0), (0.75, 9.0), (1.0, 1.0)].map {
              DisplayGradient.Stop(location: $0.0, color: ink.multiplyingAlpha(by: $0.1 / 255 * strength))
+@@ -960,7 +1042,8 @@ package final class NavigationStackNode: LayoutNode<_NavigationStackHost>, _Fram
+     private func paintBar(_ bar: Bar, opacity: Double, into list: inout DisplayList, context: PaintContext) {
+         var bounds = absoluteBounds(context)
+         let profile = environment.platformProfile
+-        let color = (environment.foregroundColor ?? .primary).resolve(in: environment).multiplyingAlpha(by: opacity)
++        let look = profile.isIOS ? _BarTitleLook.recorded?(bar.showsLargeTitle) : nil
++        let color = (look?.color ?? environment.foregroundColor ?? .primary).resolve(in: environment).multiplyingAlpha(by: opacity)
+         // The band fills from the stack's top; the title, glass and back button sit `barTopInset` lower.
+         let band = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bar.height)
+         bounds.origin.y += barTopInset
+@@ -978,7 +1061,7 @@ package final class NavigationStackNode: LayoutNode<_NavigationStackHost>, _Fram
+             if bar.showsLargeTitle {
+                 // The large title scrolls up with the content until it is under the inline zone
+                 // (the bar collapses once it is gone).
+-                let font = Font.largeTitle.bold().resolve(profile: profile)
++                let font = (look?.font ?? Font.largeTitle.bold()).resolve(profile: profile)
+                 let metrics = profile.systemFontMetrics(for: font)
+                 let scroll = largeTitleScroll(bar)
+                 // Over a subtitle the title sits a little lower and the subtitle's line (11 pt
+@@ -1026,7 +1109,7 @@ package final class NavigationStackNode: LayoutNode<_NavigationStackHost>, _Fram
+                     if scroll > 0 { list.append(.restore) }
+                 }
+             } else {
+-                let font = Font.headline.resolve(profile: profile)
++                let font = (look?.font ?? Font.headline).resolve(profile: profile)
+                 let metrics = profile.systemFontMetrics(for: font)
+                 let width = runtime.layoutText(title, font: font, width: nil).size.width
+                 if let subtitle = bar.subtitle {
+@@ -1315,3 +1398,17 @@ extension Runtime {
+         return false
+     }
+ }
++
++/// How an app wants its navigation titles, apart from SwiftUI: what UIKit's appearance proxy has (`_installBarAppearances`).
++public struct _BarTitleLook {
++    public var font: Font?
++    public var color: Color?
++
++    public init(font: Font?, color: Color?) {
++        self.font = font
++        self.color = color
++    }
++
++    /// The look for an inline title, or a large one.
++    @MainActor public static var recorded: (@MainActor (_ large: Bool) -> _BarTitleLook?)?
++}
 diff --git a/Sources/SwiftUIWebCore/Runtime/PlatformViewNodes.swift b/Sources/SwiftUIWebCore/Runtime/PlatformViewNodes.swift
 index 3cc0fc7..b70753d 100644
 --- a/Sources/SwiftUIWebCore/Runtime/PlatformViewNodes.swift
@@ -10639,7 +11204,7 @@ index 62b4039..0c7cb6d 100644
          if let child {
              child.update(view: content, environment: environment, force: true)
 diff --git a/Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift b/Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift
-index 3064fa1..986de66 100644
+index 3064fa1..c1105e3 100644
 --- a/Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift
 +++ b/Sources/SwiftUIWebCore/Runtime/PresentationNodes.swift
 @@ -64,6 +64,10 @@ package final class PresentationNode: ViewNode {
@@ -10667,7 +11232,7 @@ index 3064fa1..986de66 100644
      /// iOS: the scale a floating card draws its content at, about the card's centre (the card's
      /// width over the window's; 1 elsewhere). The content's frames stay unscaled, as SwiftUI's do.
      package private(set) var floatingContentScale: CGFloat = 1
-@@ -92,27 +97,64 @@ package final class PresentationNode: ViewNode {
+@@ -92,27 +97,68 @@ package final class PresentationNode: ViewNode {
              .concatenating(CGAffineTransform(translationX: panel.midX, y: panel.midY))
      }
  
@@ -10680,7 +11245,11 @@ index 3064fa1..986de66 100644
 -        guard !options.detents.contains(.large) else { return nil }
 +    /// Where the large detent's card starts. `sheetTopInset` was measured under a 20 pt status
 +    /// bar; under a taller one the card starts as much lower.
-+    private var sheetTopInset: CGFloat { metrics.sheetTopInset + max(0, runtime.safeAreaInsets.top - 20) }
++    private var sheetTopInset: CGFloat {
++        let status = runtime.safeAreaInsets.top
++        // Where the safe area is taller than 59, the card starts 2 above the safe area (an iPhone 17 Pro: 60 of 62).
++        return metrics.sheetTopInset > 0 && status > 59 ? status - 2 : metrics.sheetTopInset + max(0, status - 20)
++    }
 +
 +    /// Places content filling the window's width clear of the status bar and the home indicator,
 +    /// unless it goes on under them itself.
@@ -10721,9 +11290,7 @@ index 3064fa1..986de66 100644
 +            case .custom: height = detent.resolveHeight(context)
              }
 +            return height.map { SheetPosition.Stop(detent: detent, height: min(largest, max(m.sheetMediumBottomInset, $0))) }
-         }
--        guard let height = heights.min(), height < largest else { return nil }
--        return max(m.sheetMediumBottomInset, height)
++        }
 +        return stops.isEmpty ? [SheetPosition.Stop(detent: .large, height: largest)] : stops.sorted { $0.height < $1.height }
 +    }
 +
@@ -10735,7 +11302,9 @@ index 3064fa1..986de66 100644
 +            background.update(view: view, environment: environment, force: false)
 +        } else {
 +            background = AnyView._makeNode(_NodeContext(view: view, parent: self, environment: environment))
-+        }
+         }
+-        guard let height = heights.min(), height < largest else { return nil }
+-        return max(m.sheetMediumBottomInset, height)
 +        runtime.requestLayout()
 +    }
 +
@@ -10748,7 +11317,7 @@ index 3064fa1..986de66 100644
      }
  
      /// Secondary windows: the title bar above the content and the close button in it.
-@@ -246,25 +288,40 @@ package final class PresentationNode: ViewNode {
+@@ -246,25 +292,40 @@ package final class PresentationNode: ViewNode {
          let padding: CGFloat = padsNothing ? 0 : PlatformMetrics.presentationPadding
          switch kind {
          case .sheet where options.fullScreen:
@@ -10795,7 +11364,7 @@ index 3064fa1..986de66 100644
              arrow = nil
              let size = target.sizeThatFits(ProposedViewSize(width: panel.width / floatingContentScale, height: panel.height / floatingContentScale))
              contentFrame = CGRect(x: panel.midX - size.width / 2, y: panel.midY - size.height / 2, width: size.width, height: size.height)
-@@ -490,13 +547,19 @@ package final class PresentationNode: ViewNode {
+@@ -490,13 +551,19 @@ package final class PresentationNode: ViewNode {
      /// iOS: the floating (medium detent) card as measured in `ios/sheet/medium` — glass over a
      /// blur of what is behind, a hairline around and a highlight along the top and bottom edges,
      /// the grabber, and the content scaled about the card's centre (Docs/elements/iOS.md).
@@ -10818,7 +11387,7 @@ index 3064fa1..986de66 100644
              list.append(.backdropBlur(card, bounds: rect, radius: m.sheetMediumGlassBlur))
              list.append(.fillPath(card, environment._isDark ? m.presentationGlassFill : glass))
              let ends = CGPoint(x: rect.minX, y: rect.minY), endsBottom = CGPoint(x: rect.minX, y: rect.maxY)
-@@ -514,10 +577,8 @@ package final class PresentationNode: ViewNode {
+@@ -514,10 +581,8 @@ package final class PresentationNode: ViewNode {
          } else {
              list.append(.fillPath(card, m.presentationGlassFill))
          }
@@ -10831,7 +11400,7 @@ index 3064fa1..986de66 100644
          // The content is clipped to the card and drawn at the card's scale.
          list.append(.save)
          list.append(.clipPath(card))
-@@ -527,6 +588,16 @@ package final class PresentationNode: ViewNode {
+@@ -527,6 +592,16 @@ package final class PresentationNode: ViewNode {
          }
          if let target { target.paint(into: &list, context: context.child(at: target.presentedFrame)) }
          list.append(.restore)
@@ -10848,7 +11417,7 @@ index 3064fa1..986de66 100644
      }
  
      package func paintPresentation(into list: inout DisplayList, context: PaintContext) {
-@@ -536,27 +607,34 @@ package final class PresentationNode: ViewNode {
+@@ -536,27 +611,34 @@ package final class PresentationNode: ViewNode {
          let m = metrics
          let iOS = environment.platformProfile.isIOS
          if isModal && !(kind == .dialog && m.dialogsArePopovers) && !options.fullScreen {
@@ -10891,7 +11460,7 @@ index 3064fa1..986de66 100644
              return
          }
          if iOS && (kind == .alert || (kind == .dialog && m.dialogsArePopovers)) {
-@@ -713,13 +791,17 @@ package final class PresentationNode: ViewNode {
+@@ -713,13 +795,17 @@ package final class PresentationNode: ViewNode {
          if kind.isWindow, windowOptions.resizable, resizeGripFrame.contains(point) { windowHandle.mode = .resize; return windowHandle }
          if kind.isWindow, dragBarFrame.contains(point) { windowHandle.mode = .move; return windowHandle }
          if let toolbarBar, let hit = toolbarBar.interactiveNode(at: point) { return hit }
@@ -10911,7 +11480,7 @@ index 3064fa1..986de66 100644
      /// The traffic-light close control of a secondary window.
      private lazy var closeButton: WindowCloseButton = WindowCloseButton(presentation: self)
      /// The title bar (moves the window) and the corner grip (resizes it).
-@@ -736,7 +818,7 @@ package final class PresentationNode: ViewNode {
+@@ -736,7 +822,7 @@ package final class PresentationNode: ViewNode {
          (toolbarBar?.interactiveNodes ?? []) + (target?.collectNodes(where: { $0.isInteractiveNode }) ?? []).compactMap { $0 as? (ViewNode & _Interactive) }
      }
  
@@ -10920,7 +11489,7 @@ index 3064fa1..986de66 100644
      override package var layoutChildren: [ViewNode] { [] }
      /// The content's layout nodes, where the semantics walk starts (it follows painted children,
      /// which only layout nodes have); the toolbar's before them.
-@@ -746,6 +828,7 @@ package final class PresentationNode: ViewNode {
+@@ -746,6 +832,7 @@ package final class PresentationNode: ViewNode {
      override package func unmount() {
          toolbarBar?.unmount()
          toolbarBar = nil
@@ -10928,7 +11497,7 @@ index 3064fa1..986de66 100644
          content.unmount()
          super.unmount()
      }
-@@ -794,7 +877,23 @@ extension Runtime {
+@@ -794,7 +881,23 @@ extension Runtime {
      }
  
      package func paintPresentations(into list: inout DisplayList, context: PaintContext) {
@@ -10953,7 +11522,7 @@ index 3064fa1..986de66 100644
      }
  
      /// The interactive node a press at `point` reaches through the presentations: a hit in the
-@@ -867,7 +966,7 @@ package final class PresentationSyncNode<Content: View>: UnaryLayoutModifierNode
+@@ -867,7 +970,7 @@ package final class PresentationSyncNode<Content: View>: UnaryLayoutModifierNode
      }
  }
  
@@ -10962,7 +11531,7 @@ index 3064fa1..986de66 100644
  /// presentation above it (the nearest `PresentationNode` ancestor) the sheet's options.
  @MainActor
  package final class PresentationOptionsNode<Content: View>: UnaryLayoutModifierNode<Content, _PresentationOptionsModifier> {
-@@ -888,6 +987,10 @@ package final class PresentationOptionsNode<Content: View>: UnaryLayoutModifierN
+@@ -888,6 +991,10 @@ package final class PresentationOptionsNode<Content: View>: UnaryLayoutModifierN
                  if let detents = modifier.detents { presentation.options.detents = detents }
                  if let indicator = modifier.dragIndicator { presentation.options.dragIndicator = indicator }
                  if let disabled = modifier.interactiveDismissDisabled { presentation.options.interactiveDismissDisabled = disabled }
@@ -11744,6 +12313,147 @@ index 828f2c7..7bd4ae9 100644
          }
          info.paintsCaret = true
          info.inputMode = environment._keyboardType.inputMode
+diff --git a/Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift b/Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift
+index 64e64ad..a1e42cc 100644
+--- a/Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift
++++ b/Sources/SwiftUIWebCore/Runtime/ToolbarNodes.swift
+@@ -532,7 +532,7 @@ struct _IOSBarRun: View {
+         HStack(spacing: PlatformMetrics.navigationBarGroupSpacing) {
+             ForEach(Array(items.enumerated()), id: \.offset) { entry in
+                 entry.element.view
+-                    .buttonStyle(_IOSBarButtonStyle(prominent: entry.element.placement.isProminentOnIOS, grouped: true, held: entry.element.placement == .cancellationAction))
++                    .buttonStyle(_IOSBarButtonStyle(prominent: entry.element.placement.isProminentOnIOS, grouped: true, held: entry.element.placement == .cancellationAction)).menuStyle(_IOSBarMenuStyle(prominent: entry.element.placement.isProminentOnIOS, grouped: true, held: entry.element.placement == .cancellationAction))
+                     .font(.body)
+                     .imageScale(.large)
+                     .modifier(_ToolbarItemEnvironment(captured: entry.element.environment))
+@@ -555,12 +555,12 @@ struct _IOSBarItem: View {
+         Group {
+             if item.isGroup && glass {
+                 HStack(spacing: PlatformMetrics.navigationBarGroupSpacing) {
+-                    item.view.buttonStyle(_IOSBarButtonStyle(prominent: prominent, grouped: true, held: held))
++                    item.view.buttonStyle(_IOSBarButtonStyle(prominent: prominent, grouped: true, held: held)).menuStyle(_IOSBarMenuStyle(prominent: prominent, grouped: true, held: held))
+                 }
+                 .frame(minHeight: PlatformMetrics.navigationBarItemHeight, maxHeight: PlatformMetrics.navigationBarItemHeight)
+                 .background(_IOSBarGlass(pressed: false, verticalOutset: verticalOutset))
+             } else {
+-                item.view.buttonStyle(_IOSBarButtonStyle(prominent: prominent, held: held, verticalOutset: verticalOutset))
++                item.view.buttonStyle(_IOSBarButtonStyle(prominent: prominent, held: held, verticalOutset: verticalOutset)).menuStyle(_IOSBarMenuStyle(prominent: prominent, held: held, verticalOutset: verticalOutset))
+             }
+         }
+         .font(.body)
+@@ -584,14 +584,45 @@ struct _IOSBarButtonStyle: ButtonStyle {
+     var held = false
+     var verticalOutset = PlatformMetrics.navigationBarGlassOutset.height
+     func makeBody(configuration: Configuration) -> some View {
++        _IOSBarLabel(label: configuration.label, icon: configuration._labelIsImage ? .image : configuration._labelIsIconLabel ? .label : .none,
++                     isPressed: configuration.isPressed, prominent: prominent, grouped: grouped, held: held, verticalOutset: verticalOutset)
++    }
++}
++
++/// A menu in an iOS bar, which looks like a button there.
++struct _IOSBarMenuStyle: MenuStyle {
++    let prominent: Bool
++    var grouped = false
++    var held = false
++    var verticalOutset = PlatformMetrics.navigationBarGlassOutset.height
++    func makeBody(configuration: Configuration) -> some View {
++        let label = _IOSBarLabel(label: configuration.label, icon: configuration._labelIcon, isPressed: false,
++                                 prominent: prominent, grouped: grouped, held: held, verticalOutset: verticalOutset)
++        _MenuHost(label: AnyView(label), content: AnyView(configuration.content), primaryAction: configuration.primaryAction,
++                  indicator: false, bordered: false, inBar: true)
++    }
++}
++
++/// What a button or a menu shows in an iOS bar (`_IOSBarButtonStyle`).
++struct _IOSBarLabel<Label: View>: View {
++    let label: Label
++    let icon: _BarIcon
++    let isPressed: Bool
++    let prominent: Bool
++    let grouped: Bool
++    let held: Bool
++    let verticalOutset: CGFloat
++    @Environment(\.labelStyle) private var labelStyle
++
++    var body: some View {
+         let height = PlatformMetrics.navigationBarItemHeight
+         // A bar label is one line at its own width, whatever the row offers.
+-        let label = configuration.label.fontWeight(prominent ? .semibold : held ? nil : PlatformMetrics.navigationBarItemWeight)
++        let label = label.fontWeight(prominent ? .semibold : held ? nil : PlatformMetrics.navigationBarItemWeight)
+             .fixedSize(horizontal: true, vertical: false)
+         // A title keeps 12 either side; a symbol alone is centred in the 36 pt frame, and in a
+         // group takes its width and 6.75 either side; a title in a group keeps 7 either side
+         // in a cell at least 36 wide (ios/nav/toolbar-groups: "All" in 36, "Red" in its width + 14).
+-        let image = configuration._labelIsImage
++        let image = icon == .image || icon == .label && (labelStyle is DefaultLabelStyle || labelStyle is IconOnlyLabelStyle)
+         return Group {
+             if grouped {
+                 label
+@@ -601,40 +632,32 @@ struct _IOSBarButtonStyle: ButtonStyle {
+                 label
+                     .padding(.horizontal, image ? 0 : PlatformMetrics.navigationBarItemPadding)
+                     .frame(minWidth: height, minHeight: height, maxHeight: height)
+-                    .background(_IOSBarGlass(pressed: configuration.isPressed, verticalOutset: verticalOutset))
++                    .background(_IOSBarGlass(pressed: isPressed, verticalOutset: verticalOutset))
+             }
+         }
+-        .opacity(configuration.isPressed ? 0.7 : 1)
++        .opacity(isPressed ? 0.7 : 1)
+     }
+ }
+ 
+-/// The glass under an iOS bar button, read on white and on the grouped background (iOS 27.2):
+-/// a fill that is the background a little darker at the top and lighter at the bottom, a
+-/// one-pixel rim inside its edge that is faint along the flat sides (18/255) and darker round
+-/// the ends (to 65/255 where the edge is vertical), and a faint shadow below.
++/// The glass under an iOS bar button, read off a phone's screen on white: an almost white capsule
++/// without an edge, on a wide soft shadow that falls 8 below it. (The goldens' pictures, which are
++/// not taken from the screen, have a thin rim and hardly a shadow.) In the dark it is a dark grey
++/// with a faint light rim (unmeasured).
+ struct _IOSBarGlass: View {
+     let pressed: Bool
+     let verticalOutset: CGFloat
+     var horizontalOutset = PlatformMetrics.navigationBarGlassOutset.width
++    @Environment(\.colorScheme) private var colorScheme
+ 
+     var body: some View {
+-        GeometryReader { proxy in
+-            let end = min(0.5, proxy.size.height / 2 / max(proxy.size.width, 1))
+-            let faint = PlatformMetrics.navigationBarGlassRimAlpha, dark = PlatformMetrics.navigationBarGlassRimEndAlpha
+-            Capsule()
+-                .fill(LinearGradient(colors: [Color(.sRGB, white: 244.0 / 255, opacity: pressed ? 0.4 : 0.58), Color(.sRGB, white: 251.5 / 255, opacity: pressed ? 0.4 : 0.58)],
+-                                     startPoint: .top, endPoint: .bottom))
+-                .shadow(color: Color(.sRGB, white: 0, opacity: PlatformMetrics.navigationBarGlassShadowAlpha), radius: 4, y: 3)
+-                .overlay(Capsule().strokeBorder(
+-                    LinearGradient(stops: [.init(color: Color(.sRGB, white: 0, opacity: dark), location: 0),
+-                                           .init(color: Color(.sRGB, white: 0, opacity: faint), location: end),
+-                                           .init(color: Color(.sRGB, white: 0, opacity: faint), location: 1 - end),
+-                                           .init(color: Color(.sRGB, white: 0, opacity: dark), location: 1)],
+-                                   startPoint: .leading, endPoint: .trailing),
+-                    lineWidth: 0.5))
+-        }
+-        .padding(.horizontal, -horizontalOutset)
+-        .padding(.vertical, -verticalOutset)
++        let dark = colorScheme == .dark
++        Capsule()
++            .fill(Color(.sRGB, white: dark ? 0.17 : 252.0 / 255, opacity: pressed ? 0.6 : 0.8))
++            .shadow(color: Color(.sRGB, white: 0, opacity: PlatformMetrics.navigationBarGlassShadowAlpha),
++                    radius: PlatformMetrics.navigationBarGlassShadowRadius, y: PlatformMetrics.navigationBarGlassShadowOffset)
++            .overlay(Capsule().strokeBorder(Color(.sRGB, white: 1, opacity: dark ? 0.12 : 0), lineWidth: 0.5))
++            .padding(.horizontal, -horizontalOutset)
++            .padding(.vertical, -verticalOutset)
+     }
+ }
+ 
+@@ -662,7 +685,7 @@ struct _IOSBottomBarItemsView: View {
+             ForEach(Array(items.enumerated()), id: \.offset) { entry in
+                 // A bottom bar's group is its row: every button keeps its own capsule.
+                 entry.element.view
+-                    .buttonStyle(_IOSBarButtonStyle(prominent: entry.element.placement.isProminentOnIOS, verticalOutset: PlatformMetrics.bottomBarGlassOutset))
++                    .buttonStyle(_IOSBarButtonStyle(prominent: entry.element.placement.isProminentOnIOS, verticalOutset: PlatformMetrics.bottomBarGlassOutset)).menuStyle(_IOSBarMenuStyle(prominent: entry.element.placement.isProminentOnIOS, verticalOutset: PlatformMetrics.bottomBarGlassOutset))
+                     .font(.body)
+                     .modifier(_ToolbarItemEnvironment(captured: entry.element.environment))
+             }
 diff --git a/Sources/SwiftUIWebCore/Runtime/ViewNode.swift b/Sources/SwiftUIWebCore/Runtime/ViewNode.swift
 index afd77e8..6a65acf 100644
 --- a/Sources/SwiftUIWebCore/Runtime/ViewNode.swift
@@ -11807,6 +12517,69 @@ index afd77e8..6a65acf 100644
      /// Whether this node reads its own geometry during layout (GeometryReader, probes): a scroll
      /// view holding one lays its content out on every scroll frame instead of moving it.
      package var readsGeometry: Bool { false }
+diff --git a/Sources/SwiftUIWebCore/Shapes/BuiltinShapes.swift b/Sources/SwiftUIWebCore/Shapes/BuiltinShapes.swift
+index 24a12e9..fc333ff 100644
+--- a/Sources/SwiftUIWebCore/Shapes/BuiltinShapes.swift
++++ b/Sources/SwiftUIWebCore/Shapes/BuiltinShapes.swift
+@@ -267,10 +267,10 @@ extension Circle: InsettableShape, _InsetPathProviding {
+         return Path(ellipseIn: square)
+     }
+ 
+-    /// A circle is as wide as it is tall: the smaller proposed dimension.
++    /// A circle is as wide as it is tall: the smaller proposed dimension, or the only one (a
++    /// circle in a scrolling grid is as wide as its column).
+     nonisolated public func sizeThatFits(_ proposal: ProposedViewSize) -> CGSize {
+-        let size = proposal.replacingUnspecifiedDimensions()
+-        let side = min(size.width, size.height)
++        let side = min(proposal.width ?? proposal.height ?? 10, proposal.height ?? proposal.width ?? 10)
+         return CGSize(width: side, height: side)
+     }
+ 
+diff --git a/Sources/SwiftUIWebUIKit/BarAppearances.swift b/Sources/SwiftUIWebUIKit/BarAppearances.swift
+new file mode 100644
+index 0000000..5cbe5db
+--- /dev/null
++++ b/Sources/SwiftUIWebUIKit/BarAppearances.swift
+@@ -0,0 +1,13 @@
++// What `UINavigationBar.appearance()` says about titles, for the bars SwiftUI draws itself: on iOS they are
++// UIKit's, so an app sets its navigation titles' font and colour this way.
++import SwiftUIWebCore
++import UIKitWebCore
++
++/// Lets SwiftUI's navigation bars take the titles' looks from UIKit's appearance proxy. The host calls it once.
++@MainActor public func _installBarAppearances() {
++    _BarTitleLook.recorded = { large in
++        let attributes = UINavigationBar._recordedTitleAttributes(large: large)
++        guard !attributes.isEmpty else { return nil }
++        return _BarTitleLook(font: (attributes[.font] as? UIFont).map { Font($0) }, color: (attributes[.foregroundColor] as? UIColor).map { Color(uiColor: $0) })
++    }
++}
+diff --git a/Sources/SwiftUIWebUIKit/Bridging.swift b/Sources/SwiftUIWebUIKit/Bridging.swift
+index 043aed6..5d56a35 100644
+--- a/Sources/SwiftUIWebUIKit/Bridging.swift
++++ b/Sources/SwiftUIWebUIKit/Bridging.swift
+@@ -87,9 +87,19 @@ extension Font {
+             let custom = Font.custom(uiFont.fontName, fixedSize: uiFont.pointSize)
+             self = uiFont.weight == .regular ? custom : custom.weight(weight)
+         } else if let style = uiFont.textStyle, let textStyle = Self.textStyle(for: style) {
+-            self = Font.system(textStyle, weight: uiFont.weight == .regular ? nil : weight)
++            self = Font.system(textStyle, design: Self.design(of: uiFont), weight: uiFont.weight == .regular ? nil : weight)
+         } else {
+-            self = Font.system(size: uiFont.pointSize, weight: weight)
++            self = Font.system(size: uiFont.pointSize, weight: weight, design: Self.design(of: uiFont))
++        }
++    }
++
++    /// The design of the system font a UIKit font has (`UIFontDescriptor.withDesign`), nil for the default one.
++    private static func design(of uiFont: UIFont) -> Font.Design? {
++        switch uiFont.resolved.family {
++        case "system-rounded": return .rounded
++        case "system-serif": return .serif
++        case "system-monospaced": return .monospaced
++        default: return nil
+         }
+     }
+ 
 diff --git a/Sources/SwiftUIWebUIKit/RepresentableTree.swift b/Sources/SwiftUIWebUIKit/RepresentableTree.swift
 index 170b99f..03d637e 100644
 --- a/Sources/SwiftUIWebUIKit/RepresentableTree.swift
@@ -12778,6 +13551,56 @@ index 12e8b3b..80ef9d7 100644
      }
  
      // MARK: Media
+diff --git a/Tests/CoreRuntimeTests/BarAppearanceTests.swift b/Tests/CoreRuntimeTests/BarAppearanceTests.swift
+new file mode 100644
+index 0000000..5cf57cc
+--- /dev/null
++++ b/Tests/CoreRuntimeTests/BarAppearanceTests.swift
+@@ -0,0 +1,44 @@
++// SwiftUI's navigation titles in the font and colour `UINavigationBar.appearance()` has, as on iOS.
++import Testing
++import SwiftUI
++import SwiftUIWebCore
++import SwiftUIWebUIKit
++import UIKitWebCore
++
++#if !os(WASI)
++@Suite(.serialized) @MainActor struct BarAppearanceTests {
++    private func title(large: Bool) -> String? {
++        var environment = EnvironmentValues()
++        environment.platformProfile = .iOS
++        let runtime = Runtime(environment: environment)
++        runtime.mount(NavigationStack { Color.white.navigationTitle("Title").navigationBarTitleDisplayMode(large ? .large : .inline) })
++        runtime.layout(in: CGSize(width: 400, height: 800))
++        return runtime.render(scale: 2).commands.map(\.description).first { $0.hasPrefix("drawText(\"Title\"") }
++    }
++
++    private func rounded(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont {
++        let font = UIFont.systemFont(ofSize: size, weight: weight)
++        return font.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? font
++    }
++
++    @Test func titlesTakeTheAppearanceProxysFontAndColour() {
++        _installBarAppearances()
++        defer { _UIAppearanceRegistry.shared.removeAll(); _BarTitleLook.recorded = nil }
++        let plain = title(large: false)
++        #expect(plain != nil && plain?.contains("rounded") == false)
++        UINavigationBar.appearance().titleTextAttributes = [.font: rounded(17, .semibold), .foregroundColor: UIColor.red]
++        let styled = title(large: false)
++        #expect(styled?.contains("rounded") == true, "\(styled ?? "nothing")")
++        #expect(title(large: true)?.contains("rounded") == false)
++        let look = UINavigationBarAppearance()
++        look.largeTitleTextAttributes = [.font: rounded(34, .bold)]
++        UINavigationBar.appearance().scrollEdgeAppearance = look
++        #expect(title(large: true)?.contains("rounded") == true)
++    }
++
++    @Test func aUIKitFontKeepsItsDesign() {
++        #expect(Font(rounded(20, .bold)).resolve(profile: .iOS).family == "system-rounded")
++        #expect(Font(UIFont.systemFont(ofSize: 20)).resolve(profile: .iOS).family == "system")
++    }
++}
++#endif
 diff --git a/Tests/CoreRuntimeTests/GraphicsContextSurfaceTests.swift b/Tests/CoreRuntimeTests/GraphicsContextSurfaceTests.swift
 index 0c4eaec..a4f7743 100644
 --- a/Tests/CoreRuntimeTests/GraphicsContextSurfaceTests.swift
@@ -12894,6 +13717,22 @@ index b7cadb8..af3e3ca 100644
      @Test func threeAlertButtonsStackWithCancelLast() {
          let runtime = present(Text("root").alert("Unsaved changes", isPresented: .constant(true)) {
              Button("Save") {}
+diff --git a/Tests/CoreRuntimeTests/IOSBarItemsTests.swift b/Tests/CoreRuntimeTests/IOSBarItemsTests.swift
+index 695012b..fdbb9cb 100644
+--- a/Tests/CoreRuntimeTests/IOSBarItemsTests.swift
++++ b/Tests/CoreRuntimeTests/IOSBarItemsTests.swift
+@@ -72,9 +72,8 @@ import SwiftUIWebHeadless
+         })
+         let a = r.probeFrames["a"]!, b = r.probeFrames["b"]!
+         #expect(b.minX - a.maxX == 16 && b.maxX == 300 && a.width == b.width, "\(a) \(b)")
+-        // One capsule under the pair: its rim is stroked once.
+-        let strokes = r.render(scale: 2).commands.map(\.description).filter { $0.hasPrefix("strokeGradient") }
+-        #expect(strokes.count == 1 && strokes[0].contains("linear \(a.minX - 4.5),32.0→304.5,32.0"), "\(strokes)")
++        // One capsule under the pair: one shadow.
++        #expect(r.render(scale: 2).commands.map(\.description).filter { $0.hasPrefix("beginShadow") }.count == 1)
+     }
+ 
+     @Test func anInlineTitleStartsAfterTheLeadingGlassWhenItCannotBeCentred() {
 diff --git a/Tests/CoreRuntimeTests/IOSMediumSheetTests.swift b/Tests/CoreRuntimeTests/IOSMediumSheetTests.swift
 index 161727f..1a8b99f 100644
 --- a/Tests/CoreRuntimeTests/IOSMediumSheetTests.swift
@@ -13001,6 +13840,47 @@ index 0000000..c007caa
 +    }
 +}
 +#endif
+diff --git a/Tests/CoreRuntimeTests/IOSToolbarEnvironmentTests.swift b/Tests/CoreRuntimeTests/IOSToolbarEnvironmentTests.swift
+index 921fcfa..1fd190a 100644
+--- a/Tests/CoreRuntimeTests/IOSToolbarEnvironmentTests.swift
++++ b/Tests/CoreRuntimeTests/IOSToolbarEnvironmentTests.swift
+@@ -37,6 +37,36 @@ import SwiftUIWebHeadless
+         r.semanticsTree().first { $0.label == label }
+     }
+ 
++    /// A button whose label a type of the app's own passes on, as `SwiftUI.Label`s and images are.
++    struct AppButton<Content: View>: View {
++        @ViewBuilder let label: Content
++        var body: some View { Button(action: {}) { label } }
++    }
++
++    @Test func aMenuInABarHasTheGlassOfAButton() {
++        func commands<V: View>(_ item: V) -> [String] {
++            runtime(NavigationStack { Color.white.toolbar { ToolbarItem(placement: .topBarTrailing) { item } } }).render(scale: 2).commands.map(\.description)
++        }
++        #expect(commands(Menu("More", systemImage: "ellipsis") { Button("A") {} }) == commands(Button("More", systemImage: "ellipsis") {}))
++        #expect(commands(Menu("More") { Button("A") {} }) == commands(Button("More") {}))
++        #expect(commands(Menu("More") { Button("A") {} }).contains { $0.hasPrefix("beginShadow") })
++    }
++
++    @Test func aBarButtonThatShowsAnIconAloneIsRound() {
++        func width<V: View>(_ button: V) -> CGFloat {
++            let r = runtime(NavigationStack { Color.white.toolbar { ToolbarItem(placement: .topBarTrailing) { button.accessibilityIdentifier("item") } } })
++            return element(r, "Shuffle")?.frame.width ?? 0
++        }
++        let image = width(Button(action: {}) { Image(systemName: "shuffle").accessibilityLabel("Shuffle") })
++        #expect(image > 0)
++        #expect(width(Button("Shuffle", systemImage: "shuffle") {}) == image)
++        #expect(width(AppButton { Label("Shuffle", systemImage: "shuffle") }) == image)
++        #expect(width(AppButton { Image(systemName: "shuffle").foregroundStyle(.red).accessibilityLabel("Shuffle") }) == image)
++        // One that shows its title is as wide as it needs.
++        #expect(width(AppButton { Label("Shuffle", systemImage: "shuffle") }.labelStyle(.titleAndIcon)) > image + 20)
++        #expect(width(Button("Shuffle") {}) > image)
++    }
++
+     struct Screen: View {
+         @State private var editMode = EditMode.inactive
+         @State private var items = ["Milk", "Bread"]
 diff --git a/Tests/CoreRuntimeTests/IOSVerticalTextFieldTests.swift b/Tests/CoreRuntimeTests/IOSVerticalTextFieldTests.swift
 index fdfaf9e..10033cc 100644
 --- a/Tests/CoreRuntimeTests/IOSVerticalTextFieldTests.swift
@@ -13077,6 +13957,55 @@ index dc755d1..be97a90 100644
      }
  }
  #endif
+diff --git a/Tests/CoreRuntimeTests/PublishedLeadingTests.swift b/Tests/CoreRuntimeTests/PublishedLeadingTests.swift
+new file mode 100644
+index 0000000..abc921e
+--- /dev/null
++++ b/Tests/CoreRuntimeTests/PublishedLeadingTests.swift
+@@ -0,0 +1,43 @@
++// Line spacing of iOS text styles as Apple publishes it, which pages use in place of the recorded one.
++import Testing
++import SwiftUIWebCore
++
++#if !os(WASI)
++@Suite struct PublishedLeadingTests {
++    private func metrics(_ style: FontTextStyle, _ size: CGFloat, category: String? = nil) -> SystemFontMetrics? {
++        SystemFontMetricsTables.publishedMetrics(for: ResolvedFont(family: "system", size: size, weight: .regular, italic: false, textStyle: style, profile: "iOS", sizeCategory: category))
++    }
++
++    /// Every category of every style comes out at a whole number of points, as in Apple's table.
++    @Test func theRecordedSizesKeepApplesProportions() {
++        for (style, sizes) in SystemFontMetricsTables.iOSDynamicTypeSizes {
++            guard let large = SystemFontMetricsTables.iOSPublishedLeading(style), let recorded = sizes["L"] else { Issue.record("\(style)"); continue }
++            for (category, size) in sizes {
++                let exact = size.lineHeight * large / recorded.lineHeight
++                #expect(abs(exact - exact.rounded()) < 0.001, "\(style) \(category): \(exact)")
++            }
++        }
++        #expect(SystemFontMetricsTables.iOSPublishedLeading(.body, category: "XS") == 19)
++        #expect(SystemFontMetricsTables.iOSPublishedLeading(.largeTitle, category: "XXXL") == 48)
++    }
++
++    @Test func aLineIsAsTallAsTheFont() {
++        #expect(metrics(.body, 17)?.lineHeight == 20.5)
++        #expect(metrics(.body, 17)?.linePitch == 22)
++        #expect(metrics(.body, 17)?.baseline == 16)
++        #expect(metrics(.largeTitle, 34)?.lineHeight == 41)
++        #expect(metrics(.largeTitle, 34)?.linePitch == 41)
++        #expect(metrics(.caption2, 11)?.linePitch == 13)
++        #expect(metrics(.body, 14, category: "XS")?.linePitch == 19)
++    }
++
++    /// The same as the sizes the simulator measured without a style.
++    @Test func aStyleAndItsPlainSizeShareTheLine() {
++        for (style, size) in [(FontTextStyle.body, 17.0), (.title3, 20), (.title2, 22), (.subheadline, 15), (.callout, 16), (.footnote, 13), (.caption, 12), (.caption2, 11)] as [(FontTextStyle, CGFloat)] {
++            let plain = SystemFontMetricsTables.systemFontMetrics(for: ResolvedFont(family: "system", size: size, weight: .regular, italic: false, textStyle: nil, profile: "iOS"))
++            #expect(metrics(style, size)?.lineHeight == plain.lineHeight, "\(style)")
++            #expect(metrics(style, size)?.baseline == plain.baseline, "\(style)")
++        }
++    }
++}
++#endif
 diff --git a/Tests/CoreRuntimeTests/SafeAreaTests.swift b/Tests/CoreRuntimeTests/SafeAreaTests.swift
 index 7369604..03ca01f 100644
 --- a/Tests/CoreRuntimeTests/SafeAreaTests.swift
@@ -13666,6 +14595,22 @@ index 0000000..7364ba4
 +        #expect(!runtime { Text("Game").statusBarHidden(false) }.hidesStatusBar)
 +    }
 +}
+diff --git a/Tests/CoreRuntimeTests/ShapeTests.swift b/Tests/CoreRuntimeTests/ShapeTests.swift
+index b6d5893..dcdcdd3 100644
+--- a/Tests/CoreRuntimeTests/ShapeTests.swift
++++ b/Tests/CoreRuntimeTests/ShapeTests.swift
+@@ -231,6 +231,11 @@ func pathsMatch(_ ours: String, _ apple: String, tolerance: Double = 1e-3, sourc
+         #expect(AnyShape(Circle()).sizeThatFits(ProposedViewSize(rect.size)) == CGSize(width: 60, height: 60))
+         #expect(Circle().scale(0.5).sizeThatFits(ProposedViewSize(rect.size)) == CGSize(width: 100, height: 60))
+         #expect(Circle().trim(from: 0, to: 0.5).sizeThatFits(ProposedViewSize(rect.size)) == CGSize(width: 60, height: 60))
++        // One side proposed, as a scrolling grid does: the circle takes it for both.
++        #expect(Circle().sizeThatFits(ProposedViewSize(width: 64, height: nil)) == CGSize(width: 64, height: 64))
++        #expect(Circle().sizeThatFits(ProposedViewSize(width: nil, height: 30)) == CGSize(width: 30, height: 30))
++        #expect(Circle().sizeThatFits(.unspecified) == CGSize(width: 10, height: 10))
++        #expect(Rectangle().sizeThatFits(ProposedViewSize(width: 64, height: nil)) == CGSize(width: 64, height: 10))
+         #expect(ContainerRelativeShape().path(in: rect) == Path(rect))
+         #expect(Rectangle().stroke(lineWidth: 2).path(in: rect).boundingRect == CGRect(x: -1, y: -1, width: 102, height: 62))
+     }
 diff --git a/Tests/CoreRuntimeTests/SheetDragTests.swift b/Tests/CoreRuntimeTests/SheetDragTests.swift
 new file mode 100644
 index 0000000..ddce5ae

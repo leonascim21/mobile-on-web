@@ -42,7 +42,7 @@ test('stops at an API with no browser version, says where, and leaves the last d
 /** Opens a page until the last of the lines is in its console, and gives what an app printed there. */
 async function printed(url: string, last: string): Promise<string[]> {
   const chrome = spawn(findChrome()!, ['--headless=new', '--enable-logging=stderr', `--user-data-dir=${mkdtempSync(join(folder, 'chrome-'))}`,
-    '--window-size=393,852', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), url], { stdio: ['ignore', 'ignore', 'pipe'] })
+    '--window-size=402,874', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), url], { stdio: ['ignore', 'ignore', 'pipe'] })
   const lines: string[] = []
   await new Promise<void>(resolve => {
     setTimeout(resolve, 60_000).unref()
@@ -64,7 +64,10 @@ test('an app reads its files and works with its own web pages', async () => {
   const { url, server } = await serve(join(out, 'site'), 0)
   const room = await printed(`${url}app.html`, 'sum 5.5')
   expect(room).toEqual(expect.arrayContaining(['quotes ["First", "Second", "Third"]', 'welcome Hello from a file', 'missing nil', 'listed ["room.js"]',
-    'version 1.2 com.example.parts', 'dice 1099511627776.0', 'painted 2', 'finished', 'early 8']))
+    'version 1.2 com.example.parts', 'dice 1099511627776.0', 'hash 7963307380 false', 'time true', 'painted 2', 'finished', 'early 8']))
   expect(await printed(`${url}app.html?args=-tab%20note`, 'link https://example.com/more')).toContain('link https://example.com/more')
+  // In the phone frame nobody has clicked the app yet, and it still has to move and play sound: an iPhone app on the screen is active.
+  const framed = await printed(url, 'sum 5.5')
+  expect(framed.filter(line => line.startsWith('phase')).at(-1)).toBe('phase active')
   server.close()
 }, 1_000_000)

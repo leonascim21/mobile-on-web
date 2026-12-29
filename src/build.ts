@@ -7,8 +7,9 @@ import { type Config, readConfig } from './config.ts'
 import { checkOut, swapIn } from './demo.ts'
 import { explain } from './diagnostics.ts'
 import { modulesFor, placeOf, type Source } from './generate/modules.ts'
-import { manifest, traitsFor } from './generate/package.ts'
+import { manifest, traitsFor, usesRounded } from './generate/package.ts'
 import { asOnPhone } from './generate/source.ts'
+import { overflowsIn, widen } from './generate/wide.ts'
 import { home } from './home.ts'
 import { describeMissing, inspect, type Report } from './inspect.ts'
 import { serve } from './preview.ts'
@@ -72,17 +73,54 @@ function isRunning(id: number): boolean {
   }
 }
 
+/** Files whose calculations were made 64 bits wide in an earlier build, by the hash of what they were before. */
+type Widened = Record<string, { hash: string, text: string, cut: number[] }>
+
+const hashOf = (text: string) => createHash('sha256').update(text).digest('hex')
+
+const readWidened = (folder: string): Widened => {
+  const file = join(folder, '../widened.json')
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
+}
+
+/** Widens what the compiler said is too big for an `Int`. False when there was nothing to do. */
+function widenIn(folder: string, output: string): boolean {
+  const done = readWidened(folder)
+  let changed = false
+  for (const [name, places] of overflowsIn(output)) {
+    const file = join(folder, 'Sources', name)
+    if (!existsSync(file)) continue
+    const text = readFileSync(file, 'utf8'), result = widen(text, places)
+    if (!result) continue
+    writeFileSync(file, result.text)
+    const before = done[name]?.text === text ? done[name] : undefined
+    done[name] = { hash: before?.hash ?? hashOf(text), text: result.text, cut: [...new Set([...before?.cut ?? [], ...result.cut])].sort((a, b) => a - b) }
+    changed = true
+  }
+  if (changed) writeFileSync(join(folder, '../widened.json'), JSON.stringify(done))
+  return changed
+}
+
+/** Where a number got smaller, by place in the project. */
+const cutIn = (folder: string) => Object.entries(readWidened(folder))
+  .flatMap(([name, { cut }]) => cut.map(line => `${name.slice(name.indexOf('/') + 1).replaceAll('_up/', '../')}:${line}`)).sort()
+
+const codeOf = (modules: Source[]) => modules.flatMap(module => [...module.files.values()]).filter(content => typeof content === 'string').map(blank)
+
 function writePackage(folder: string, modules: Source[]) {
   const { frameworks } = home()
   const files = new Map<string, string | Uint8Array>()
   for (const module of modules) for (const [name, content] of module.files) {
     files.set(join(module.name, name), typeof content === 'string' && name.endsWith('.swift') ? asOnPhone(content) : content)
   }
+  // What a build before this one had to widen, so that it doesn't have to fail first again.
+  const widened = Object.entries(readWidened(folder)).filter(([name, { hash }]) => typeof files.get(name) === 'string' && hashOf(files.get(name) as string) === hash)
+  for (const [name, { text }] of widened) files.set(name, text)
+  writeFileSync(join(folder, '../widened.json'), JSON.stringify(Object.fromEntries(widened)))
   sync(join(folder, 'Sources'), files)
   const pins = readFileSync(join(frameworks, 'Package.resolved'), 'utf8')
   const javaScriptKit = JSON.parse(pins).pins.find((pin: { identity: string }) => pin.identity === 'javascriptkit').state.version
-  const swift = modules.flatMap(module => [...module.files.values()]).filter(content => typeof content === 'string').map(blank)
-  const text = manifest(modules, { frameworks, enabled: traitsFor(swift), javaScriptKit })
+  const text = manifest(modules, { frameworks, enabled: traitsFor(codeOf(modules)), javaScriptKit })
   const path = join(folder, 'Package.swift')
   if (!existsSync(path) || readFileSync(path, 'utf8') !== text) {
     writeFileSync(path, text)
@@ -112,19 +150,23 @@ async function compile(folder: string, product: string, fast: boolean): Promise<
   }
   const args = ['package', ...packageOptions, '--swift-sdks-path', sdks, '--swift-sdk', sdkName, ...(fast ? [] : release),
     'js', '--product', product, '--use-cdn', '--debug-info-format', 'none']
-  let output = ''
-  try {
-    output = await run(swift, args, {
-      cwd: folder, onLine: progress,
-      env: { NO_COLOR: '1', PATH: [dirname(swift), optimizer, process.env.PATH].join(delimiter) },
-    })
-  } catch (error) {
-    if (!(error instanceof CommandError)) throw error
-    output = error.output
-    throw new Error(explain(error.output))
-  } finally {
-    if (isTerminal) process.stdout.write('\r\u001b[K')
-    writeFileSync(join(folder, '../build.log'), output)
+  for (let output = '', done = false; !done;) {
+    try {
+      output = await run(swift, args, {
+        cwd: folder, onLine: progress,
+        env: { NO_COLOR: '1', PATH: [dirname(swift), optimizer, process.env.PATH].join(delimiter) },
+      })
+      done = true
+    } catch (error) {
+      if (!(error instanceof CommandError)) throw error
+      output = error.output
+      // A widened calculation isn't too big again, so this ends.
+      if (!widenIn(folder, output)) throw new Error(explain(output))
+      shown = -1
+    } finally {
+      if (isTerminal) process.stdout.write('\r\u001b[K')
+      writeFileSync(join(folder, '../build.log'), output)
+    }
   }
   return join(folder, '.build/plugins/PackageToJS/outputs/Package')
 }
@@ -212,7 +254,7 @@ export function versionOf(folder: string): string {
 export const withVersion = (code: string, version: string) =>
   code.replace(/(\b(?:from|import)\s*)(["'])(\.\.?\/[^"'?]+\.js)\2/g, (_, before: string, quote: string, path: string) => `${before}${quote}${path}?v=${version}${quote}`)
 
-function writePage(site: string, name: string, product: string, config: Config, sounds: Record<string, Sound>) {
+function writePage(site: string, name: string, product: string, config: Config, sounds: Record<string, Sound>, rounded: boolean) {
   const app = join(site, 'app')
   const wasm = readFileSync(join(app, `${product}.wasm`))
   const requests = config.requests.map(({ url, method, status, file }, index) => {
@@ -220,8 +262,9 @@ function writePage(site: string, name: string, product: string, config: Config, 
     copy(file, join(app, saved))
     return { url, method, status, file: `app/${saved}` }
   })
-  for (const file of ['demo.js', 'sound.js']) writeFileSync(join(app, file), readFileSync(new URL(file, shell)))
-  const setup = JSON.stringify({ launch: config.arguments, requests, sounds }).replaceAll('<', '\\u003c')
+  for (const file of ['demo.js', 'sound.js', 'fonts.js']) writeFileSync(join(app, file), readFileSync(new URL(file, shell)))
+  cpSync(new URL('fonts', shell), join(app, 'fonts'), { recursive: true })
+  const setup = JSON.stringify({ launch: config.arguments, requests, sounds, rounded }).replaceAll('<', '\\u003c')
   const values: Record<string, string> = {
     name: escape(name), wasm: `${product}.wasm`, bytes: String(wasm.length), setup,
     version: versionOf(app),
@@ -255,7 +298,7 @@ export function checkCode(report: Report, { overrides }: Config, modules?: Sourc
 }
 
 export async function build(folder: string, options: BuildOptions = {}): Promise<{ out: string, check?: Check }> {
-  if (!isSetUp()) throw new Error('The compiler isn’t installed yet. Run: mobile-on-web setup')
+  if (!isSetUp()) throw new Error('The compiler or the browser frameworks this version needs aren’t installed yet. Run: mobile-on-web setup')
   const started = Date.now(), root = resolve(folder), fast = options.fast ?? false
   const config = readConfig(root, options.config)
   const report = inspect(root, options.target ?? config.target)
@@ -298,7 +341,7 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
   writeFileSync(browser, local)
   const { sounds, lost } = await addResources(report, modules, work, join(app, 'assets'), fast)
   const name = config.name ?? (target.settings.INFOPLIST_KEY_CFBundleDisplayName?.match(/^[^$]+$/)?.[0] || target.name)
-  const bytes = writePage(site, name, product, config, sounds)
+  const bytes = writePage(site, name, product, config, sounds, usesRounded(codeOf(modules)))
   writeFileSync(join(site, 'NOTICES.txt'), notices(home().frameworks, join(pack, '.build/checkouts'), dirname(wasi)))
   writeFileSync(join(next, 'embed.html'), readFileSync(new URL('embed.html', shell), 'utf8').replaceAll('{{name}}', () => escape(name)))
 
@@ -318,7 +361,7 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
     }
   }
   writeFileSync(join(next, 'REPORT.md'), reportFor({
-    name, report, config, bytes, lost, wasm: readFileSync(join(app, `${product}.wasm`)), fast, check,
+    name, report, config, bytes, lost, cut: cutIn(pack), wasm: readFileSync(join(app, `${product}.wasm`)), fast, check,
     unchecked: unchecked?.split('\n')[0]!.replace(/:$/, ''),
     simulated: [...new Set(modules.flatMap(module => module.imports))].filter(one => simulated.has(one)).sort(),
   }))

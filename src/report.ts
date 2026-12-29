@@ -12,6 +12,8 @@ export interface Outcome {
   report: Report
   config: Config
   simulated: string[]
+  /** Lines where a number is too big for an `Int` and had to be made smaller, as `file:line`. */
+  cut?: string[]
   /** Pictures and sounds that couldn't be converted, and why. */
   lost: string[]
   bytes: number
@@ -28,7 +30,7 @@ const ownLicence = fileURLToPath(new URL('../LICENSE', import.meta.url))
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`
 
 /** What a build did, for the person who made it. The same build gives the same report. */
-export function reportFor({ name, report, config, simulated, lost, bytes, wasm, fast, check, unchecked }: Outcome): string {
+export function reportFor({ name, report, config, simulated, cut = [], lost, bytes, wasm, fast, check, unchecked }: Outcome): string {
   const list = (items: string[]) => items.map(item => `- ${item}`)
   const compressed = brotliCompressSync(wasm, { params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_LGWIN]: 24 } }).length
   const lines = [
@@ -57,8 +59,9 @@ export function reportFor({ name, report, config, simulated, lost, bytes, wasm, 
     ...config.requests.map(one => `${one.method} \`${one.url}\` gets a saved answer.`),
     `${config.requests.length ? 'All other' : 'All'} network requests fail, as if there were no connection.`,
     ...report.notCompiled.map(file => `What is in \`${file}\` is missing, because it can’t be compiled for a browser yet.`),
+    ...cut.map(place => `A number in \`${place}\` doesn’t fit in a browser’s \`Int\` and is a smaller one. \`Int64\` holds it.`),
     ...lost,
-    'Icons are similar ones from Lucide, and text uses another font than Apple’s.',
+    'Icons are similar ones from Lucide. Text has a font close to Apple’s where the visitor’s browser can’t use Apple’s own.',
     'Vibration, widgets, notifications and work in the background don’t happen.',
   ]))
   if (config.arguments.length) lines.push('', `It starts with \`${config.arguments.join(' ')}\`. Add \`?args=…\` to the address to start another way.`)
@@ -75,6 +78,8 @@ export function notices(frameworks: string, checkouts: string, wasi: string): st
     ['mobile-on-web, the page around the app (https://github.com/leonascim21/mobile-on-web)', [ownLicence]],
     ['swiftui-web (https://github.com/iamcgn/swiftui-web)', [join(frameworks, 'NOTICE'), join(frameworks, 'LICENSE')]],
     ['Lucide, the icons (https://lucide.dev)', [join(licences, 'lucide.txt')]],
+    ['Inter, a font, changed (https://github.com/rsms/inter)', [join(licences, 'inter.txt')]],
+    ['Open Runde, a font, changed (https://github.com/lauridskern/open-runde)', [join(licences, 'open-runde.txt')]],
     // Swift's own licence, which its packages have as well.
     ['The Swift standard library and Foundation (https://swift.org)', [join(checkouts, 'swift-syntax/LICENSE.txt')]],
     ['wasi-libc, the C library (https://github.com/WebAssembly/wasi-libc)', [join(licences, 'wasi-libc.txt')]],

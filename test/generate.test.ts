@@ -5,10 +5,11 @@ import { pathToFileURL } from 'node:url'
 import { expect, test } from 'vitest'
 import { sync } from '../src/build.ts'
 import { explain, problemsIn } from '../src/diagnostics.ts'
-import { bringCoreText } from '../src/generate/modules.ts'
+import { bringConversions, bringCoreText } from '../src/generate/modules.ts'
 import { importsOf, placeOf } from '../src/generate/modules.ts'
-import { manifest, settingsFromPackage, settingsFromXcode, traitsFor } from '../src/generate/package.ts'
+import { manifest, settingsFromPackage, settingsFromXcode, traitsFor, usesRounded } from '../src/generate/package.ts'
 import { asOnPhone } from '../src/generate/source.ts'
+import { overflowsIn, widen } from '../src/generate/wide.ts'
 import { inspect } from '../src/inspect.ts'
 
 test('compiles the code an iPhone would', () => {
@@ -65,6 +66,11 @@ test('reads imports, and not from comments or texts', () => {
 test('turns on extra framework parts only for apps that name them', () => {
   expect(traitsFor(['let a = 1'])).toEqual([])
   expect(traitsFor(['@FetchRequest var a', 'let price: Decimal'])).toEqual(['CoreData', 'DecimalFormatting'])
+})
+
+test('knows the rounded design from rounding', () => {
+  for (const code of ['.font(.system(size: 17, design: .rounded))', 'view.fontDesign(.rounded)', 'descriptor.withDesign(.rounded)', 'Gauge(value: 1) {}']) expect(usesRounded(['', code]), code).toBe(true)
+  expect(usesRounded(['let a = b.rounded(), c = b.rounded(.up)', '.textFieldStyle(.roundedBorder)', 'RoundedRectangle(cornerRadius: 1)'])).toBe(false)
 })
 
 test('carries over Xcode’s Swift settings', () => {
@@ -155,4 +161,47 @@ test('brings Core Text to the modules that use it', () => {
   const mentions = module('import UIKit\n// CTFont is not needed\nstruct CTA {}\n')
   bringCoreText(mentions)
   expect(mentions.imports).toEqual(['UIKit'])
+})
+
+test('does a calculation in 64 bits where the compiler says a number is too big for an Int', () => {
+  const at = '/builds/A/package/Sources/Demo/Demo/Dice.swift'
+  expect(overflowsIn([
+    `${at}:3:9: error: integer literal '2654435761' overflows when stored into 'Int'`,
+    `\u001b[1m${at}:4:33: error: arithmetic operation '31536000 * 1000' (on type 'Int') results in an overflow\u001b[0m`,
+    `${at}:5:1: error: cannot find 'x' in scope`,
+  ].join('\n'))).toEqual(new Map([['Demo/Demo/Dice.swift', [{ line: 3, column: 9, type: 'Int' }, { line: 4, column: 33, type: 'Int' }]]]))
+
+  /** Widens the code around the first place of `mark`, as the compiler would point at it. */
+  const wide = (code: string, mark: string, type = 'Int') => {
+    const before = code.slice(0, code.indexOf(mark)).split('\n')
+    return widen(code, [{ line: before.length, column: Buffer.byteLength(before.at(-1)!) + 1, type }])
+  }
+  const same = (code: string, mark: string, text: string) => expect(wide(code, mark)).toEqual({ text, cut: [] })
+  same('UInt64(truncatingIfNeeded: seed &* 2654435761 &+ 97)', '2654', 'UInt64(truncatingIfNeeded: Int64(seed) &* 2654435761 &+ 97)')
+  same('"é"; Double((n &* 2654435761) % 1000) / 1000', '2654', '"é"; Double((Int64(n) &* 2654435761) % 1000) / 1000')
+  same('return (a.b(c)[2] &* 2654435761) % 100', '2654', 'return Int(clamping: (Int64(a.b(c)[2]) &* 2654435761) % 100)')
+  same('x = (a + b * 2) &* 2654435761 >> 4\nfoo()', '2654', 'x = Int(truncatingIfNeeded: (Int64(a) + Int64(b) * 2) &* 2654435761 >> 4)\nfoo()')
+  same('if seed > 3_000_000_000 { return 1 }', '3_', 'if Int64(seed) > Int64(3_000_000_000) { return 1 }')
+  same('guard 3_000_000_000 < a.count * 2, b else { }', '3_', 'guard Int64(3_000_000_000) < Int64(a.count) * 2, b else { }')
+
+  // What stays an Int can't be that big: a limit is as high as it can be, a hash keeps its low bits.
+  expect(wide('let year = 60 * 60 * 24 * 365 * 1000\nlet b = 1', '* 1000')).toEqual({ text: 'let year = Int(clamping: Int64(60) * 60 * 24 * 365 * 1000)\nlet b = 1', cut: [1] })
+  expect(wide('let least = -3_000_000_000', '-3')).toEqual({ text: 'let least = Int(clamping: Int64(-3_000_000_000))', cut: [1] })
+  expect(wide('items.map { $0 &* 2654435761 }.first', '2654')).toEqual({ text: 'items.map { Int(truncatingIfNeeded: Int64($0) &* 2654435761) }.first', cut: [1] })
+  expect(wide('let most = 5_000_000_000', '5_', 'UInt')).toEqual({ text: 'let most = UInt(clamping: UInt64(5_000_000_000))', cut: [1] })
+  // An enum's case needs a plain number, so that one is for the compiler to refuse.
+  expect(wide('case big = 3000000000', '3000')).toBeUndefined()
+})
+
+test('gives a module conversions to Int that don’t crash on big numbers, if it converts any', () => {
+  const module = (text: string) => ({ name: 'Demo', imports: [], resources: [], settings: [], files: new Map<string, string | Uint8Array>([['A.swift', text]]) })
+  const converts = module('let ms = Int(date.timeIntervalSince1970 * 1000)')
+  bringConversions(converts)
+  expect(converts.imports).toEqual(['Foundation'])
+  expect(converts.files.get('MobileOnWeb/Int.swift')).toContain('extension Int')
+  for (const text of ['let a: Int = 1 // Int(2)', 'let b = UInt(2)', 'let c = Int8(2)']) {
+    const other = module(text)
+    bringConversions(other)
+    expect(other.files.size).toBe(1)
+  }
 })
