@@ -1,0 +1,2 @@
+(function(){var s=document.currentScript;var base=s&&s.src?s.src.replace(/[^/]*$/,''):'';var m={"version":1,"catalogs":["Assets.xcassets"],"images":{},"colors":{"AccentColor":{"variants":[{"idiom":"universal","appearance":"any","colorSpace":"srgb","red":0.2,"green":0.5,"blue":0.9,"alpha":0.00392156862745098}]}},"data":{},"fonts":{},"localizations":[],"sourceLanguage":null};m.base=base;window.__swiftuiwebAssets=m;})();
+Object.assign(window.__swiftuiwebAssets, {"files":[],"info":{"CFBundleName":"Todo"}})
