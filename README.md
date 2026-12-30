@@ -194,9 +194,11 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 - These two fonts only have Latin letters. Other alphabets use a font of the visitor's device. The rounded one has four weights, from regular to bold, so lighter or heavier text gets the nearest.
 - PDF images in asset catalogs only work when you build on macOS. On Linux they are left out, and `REPORT.md` names them. PNG, JPEG and SVG work on both.
 
-**Sheets**
+**Sheets and menus**
 
 - Sheets can be dragged to another size or away, but they open and close without the slide, and a tap beside one doesn't close it.
+- Menus open when the visitor holds a table row, a collection cell or a view with `.contextMenu`, with a finger or the mouse button, or right-clicks it. They open without the iPhone's lift and blur, and SwiftUI's `preview` isn't shown.
+- A row of a UIKit list that has both a menu and a drag delegate opens the menu, and can't be dragged after a hold.
 
 **What a browser can't do**
 
