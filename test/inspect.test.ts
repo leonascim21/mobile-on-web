@@ -121,3 +121,10 @@ test('the built command works from another folder and leaves the project alone',
   expect(() => execFileSync('node', [cli, 'inspect'], { cwd: folder, encoding: 'utf8', stdio: 'pipe' })).toThrow('No app target named Other')
   expect(readFileSync(join(folder, 'Todo/Unused.swift'), 'utf8')).toContain('not in the app')
 })
+
+test('finds tokens written into the code, not the place where one is put in', () => {
+  cpSync(fixture, folder, { recursive: true })
+  const part = 'eyJhbGciOiJub25lIn0'
+  writeFileSync(join(folder, 'Todo/Extra.swift'), [`let a = "${part}.${part}.abcdefghijkl"`, 'let b = "Bearer abcdefghij0123456789"', 'let c = "Bearer \\(token)"', `let d = "${part}"`].join('\n'))
+  expect(inspect(folder).secrets).toEqual([1, 2].map(line => ({ file: 'Todo/Extra.swift', line, what: 'access token' })))
+})

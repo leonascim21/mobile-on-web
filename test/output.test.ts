@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { checkCode, leftOut, versionOf } from '../src/build.ts'
 import { checkOut, pageOf } from '../src/demo.ts'
+import type { Config } from '../src/config.ts'
 import { inspect } from '../src/inspect.ts'
 import { notices, reportFor } from '../src/report.ts'
 
@@ -65,7 +66,7 @@ test('names what can’t be compiled, and builds without it when told to', () =>
   cpSync(fixture, folder, { recursive: true })
   for (const file of ['Shaders.metal', 'Old.xcmappingmodel/xcmapping.xml', 'Model.xcdatamodeld/contents', 'Base.lproj/Main.storyboard', 'Base.lproj/LaunchScreen.storyboard', 'Row.xib']) write(`Todo/${file}`)
   write('Todo/Good.xib', '<document targetRuntime="iOS.CocoaTouch"><objects/></document>')
-  const report = inspect(folder), config = { arguments: [], overrides: new Map<string, string | null>(), requests: [] }
+  const report = inspect(folder), config = { arguments: [], overrides: new Map<string, string | null>(), requests: [], live: [] }
   expect(report.notCompiled).toEqual(['Todo/Base.lproj/Main.storyboard', 'Todo/Old.xcmappingmodel', 'Todo/Row.xib'])
   expect(() => checkCode(report, config)).toThrow('Todo/Shaders.metal')
   expect(() => checkCode(report, { ...config, overrides: new Map([['Todo/Shaders.metal', 'other.swift']]) })).toThrow('Todo/Shaders.metal')
@@ -79,6 +80,28 @@ test('names what can’t be compiled, and builds without it when told to', () =>
   expect(text).toContain('- `map` is missing: why.')
   expect(text).toContain('- CoreBluetooth is simulated.\n- MessageUI is simulated.\n')
   expect(text).toContain('Not checked, because Chrome wasn’t found.')
+})
+
+test('says what a demo with live servers does there', () => {
+  const report = { ...inspect(fixture), secrets: [{ file: 'A.swift', line: 3, what: 'API key' }] }
+  const write = (live: Config['live'], warnings: string[] = []) => reportFor({
+    name: 'Todo', report, config: { arguments: [], overrides: new Map(), requests: [], live }, simulated: [], lost: [], bytes: 1, wasm: new Uint8Array(1), fast: false, check: { state: 'ready', errors: [], warnings },
+  })
+  const closed = write([], ['POST https://b.example/', 'GET https://a.example/1?key=secret', 'GET https://a.example/1?key=other'].map(one => `[demo] No saved answer for ${one}`).concat('something else'))
+  expect(closed).toContain('- All network requests fail')
+  expect(closed).toContain('Its first screen asked for these and got no answer:\n\n- `GET https://a.example/1`\n- `POST https://b.example/`\n\n')
+  expect(closed).toContain('## Check before you publish')
+  expect(closed).not.toMatch(/real server|at your cost/)
+
+  const live = write([{ host: 'api.example.com', cookies: false }, { host: 'localhost:3000', cookies: false }], [...Array.from({ length: 12 }, (_, i) => `https://a.example/${i}`), 'https://api.example.com/b', 'http://localhost:3000/c'].map(one => `[demo] No saved answer for GET ${one}`))
+  expect(live).toContain('- Requests to `api.example.com` go to the real server.\n- Requests to `localhost:3000` go to the real server, only in a preview on this computer.\n- All other network requests fail')
+  expect(live).toContain('## It uses real servers')
+  expect(live).toContain('## Take these out before you publish')
+  expect(live).toContain('at your cost')
+  expect(live.match(/a\.example/g)).toHaveLength(10)
+  expect(live).toContain('- and 2 more\n')
+  // The check has no live servers, which says nothing about them.
+  expect(live).not.toMatch(/api\.example\.com\/b|localhost:3000\/c/)
 })
 
 test('ships the whole licence of everything in a demo', () => {

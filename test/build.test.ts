@@ -91,7 +91,7 @@ test('keeps the languages of an app apart, and starts in the one it is told to',
   const read = (path: string) => readFileSync(join(out, path), 'utf8')
   const manifest = JSON.parse(/^Object\.assign\(window\.__swiftuiwebAssets, (.*)\)$/m.exec(read('site/app/assets/manifest.js'))![1]!)
   expect(manifest).toMatchObject({ localizations: ['de', 'en', 'pt-BR'], sourceLanguage: 'en', texts: { development: 'en', bundles: { '': ['de', 'en', 'pt-BR'] }, developments: {} } })
-  expect(manifest.files).toEqual(['Page/room.html', 'Page/room.js', 'de.lproj/InfoPlist.strings', 'de.lproj/Localizable.strings', 'de.lproj/chime.caf', 'de.lproj/welcome.txt',
+  expect(manifest.files).toEqual(['Page/room.html', 'Page/room.js', 'Page/shelf/books.js', 'Page/shelf/count.js', 'Page/shelf/shelf.css', 'Page/shelf/shelf.html', 'Page/shelf/shelf.js', 'Page/shelf/shelf.svg', 'de.lproj/InfoPlist.strings', 'de.lproj/Localizable.strings', 'de.lproj/chime.caf', 'de.lproj/welcome.txt',
     'en.lproj/Localizable.strings', 'en.lproj/welcome.txt', 'pt-BR.lproj/More.strings', 'quotes.json'])
   expect(Object.keys(manifest.texts.files)).toEqual(['de', 'en', 'pt-BR'])
   const texts = (language: string) => JSON.parse(readFileSync(join(assets, manifest.texts.files[language]), 'utf8'))['']

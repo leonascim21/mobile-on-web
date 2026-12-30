@@ -74,7 +74,7 @@ const collect = async (report: ReturnType<typeof inspect>, overrides: Record<str
   const resolved = findResolved(report.xcodeproj, report.root)
   return modulesFor(report, new Map(Object.entries(overrides)), swift(), async () => resolved ? readPins(readFileSync(resolved, 'utf8')) : [], gone)
 }
-const config = { arguments: [], overrides: new Map(), requests: [] }
+const config = { arguments: [], overrides: new Map(), requests: [], live: [] }
 
 test('reads the versions Xcode wrote down, in all its forms', () => {
   const revision = 'a'.repeat(40), url = 'https://example.com/Some/Kit.git', pin = { identity: 'kit', url, revision, version: '1.0.0' }
@@ -407,4 +407,9 @@ test('says which pictures of a package another one takes the place of', () => {
 
 test('names the file when the versions can’t be read', () => {
   expect(() => pinsIn(write('Package.resolved', '{\n<<<<<<< HEAD\n'))).toThrow(/Package\.resolved can’t be read: .*Open the project in Xcode once/s)
+})
+
+test('has a WebSocket package use the browser’s sockets', () => {
+  const line = '        if #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *), !useCustomEngine {'
+  expect(edited('starscream', '/a/Sources/Starscream/WebSocket.swift', line)).toBe(line.replace(', !useCustomEngine', ''))
 })

@@ -14,7 +14,9 @@ import { choosePins, type Wanted } from './generate/web.ts'
 import { overflowsIn, widen } from './generate/wide.ts'
 import { home } from './home.ts'
 import { builtName, isInterface } from './interface.ts'
-import { describeMissing, describePlaces, inspect, type Missing, type Place, type Report } from './inspect.ts'
+import { describeMissing, describePlaces, describeSecrets, inspect, type Missing, type Place, type Report } from './inspect.ts'
+import { policyFor } from './live.ts'
+import { closePages } from './pages.ts'
 import { serve } from './preview.ts'
 import { count, notices, reportFor } from './report.ts'
 import { CommandError, run } from './run.ts'
@@ -330,10 +332,10 @@ function writePage(site: string, name: string, product: string, config: Config, 
   })
   for (const file of ['demo.js', 'sound.js', 'fonts.js']) writeFileSync(join(app, file), readFileSync(new URL(file, shell)))
   cpSync(new URL('fonts', shell), join(app, 'fonts'), { recursive: true })
-  const setup = JSON.stringify({ launch: config.arguments, requests, sounds, rounded, language: config.language }).replaceAll('<', '\\u003c')
+  const setup = JSON.stringify({ launch: config.arguments, requests, live: config.live, pages: closePages(app, config.live), sounds, rounded, language: config.language }).replaceAll('<', '\\u003c')
   const values: Record<string, string> = {
     name: escape(name), wasm: `${product}.wasm`, bytes: String(wasm.length), setup,
-    version: versionOf(app),
+    version: versionOf(app), policy: policyFor(config.live),
   }
   for (const file of ['instantiate.js', 'platforms/browser.js', ...readdirSync(join(app, 'wasi')).map(name => `wasi/${name}`)]) {
     writeFileSync(join(app, file), withVersion(readFileSync(join(app, file), 'utf8'), values.version!))
@@ -466,9 +468,11 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
   if (chrome) {
     const { url, server } = await serve(site)
     try {
-      check = await tryOut(chrome, `${url}app.html`, join(next, 'preview.png'))
+      // Without its live servers: the same result each time, and nothing is ordered or deleted there.
+      check = await tryOut(chrome, `${url}app.html${config.live.length ? '?live=0' : ''}`, join(next, 'preview.png'))
       // The port is another one each time.
       check.errors = check.errors.map(text => text.replaceAll(url, ''))
+      check.warnings = check.warnings.map(text => text.replaceAll(url, 'https://your-site/'))
     } catch (error) {
       // The demo itself is done, so a Chrome that doesn't work shouldn't cost it.
       unchecked = (error as Error).message
@@ -492,5 +496,7 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
   else if (!check) console.log('Chrome wasn’t found, so the demo hasn’t been opened yet. Try it yourself first.')
   else if (check.state !== 'ready') console.log(`The demo was opened in Chrome and ${check.state === 'failed' ? 'crashed' : 'didn’t finish loading, or stopped responding'}:\n${check.errors.map(line => `  ${line}`).join('\n')}`)
   else console.log(`The demo opens in Chrome${check.errors.length ? `, with ${check.errors.length} error message${check.errors.length > 1 ? 's' : ''} (see REPORT.md)` : ''}.`)
+  if (config.live.length) console.log(`It talks to: ${config.live.map(one => one.host).join(', ')}`)
+  if (report.secrets.length) console.log(describeSecrets(report.secrets).join('\n'))
   return { out, check }
 }

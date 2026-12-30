@@ -45,6 +45,7 @@ export interface Report {
 const secrets: [string, RegExp][] = [
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ['API key', /\b(?:sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36,}|xox[abprs]-[A-Za-z0-9-]{10,})/],
+  ['access token', /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}|\bBearer [\w.~+/-]{20,}/],
   ['possible secret', /\b\w*(?:api_?key|secret|password|access_?token)\w*\s*(?::\s*String\s*)?=\s*"[^"\\\s]{12,}"/i],
 ]
 
@@ -154,6 +155,9 @@ export function describePlaces(places: Place[]): string[] {
   return lines
 }
 
+export const describeSecrets = (secrets: Report['secrets']): string[] =>
+  ['Check these before you publish. Anyone who opens a demo can read what is in it:', ...secrets.map(({ file, line, what }) => `    ${file}:${line} (${what})`)]
+
 export function describe(report: Report): string {
   const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
   const { target } = report
@@ -175,10 +179,7 @@ export function describe(report: Report): string {
   if (report.objectiveC.length) lines.push('', 'Uses the Objective-C runtime, which the standard web SDK doesn’t have:', ...describePlaces(report.objectiveC))
   if (report.otherLanguages.length) lines.push('', 'Not Swift, so not supported:', ...report.otherLanguages.slice(0, 5).map(file => `    ${file}`))
   if (report.notCompiled.length) lines.push('', 'Can’t be compiled for a browser yet, so what is in them will be missing:', ...report.notCompiled.map(file => `    ${file}`))
-  if (report.secrets.length) {
-    lines.push('', 'Check these before you publish. Anyone who opens a demo can read what is in it:')
-    for (const { what, ...place } of report.secrets) lines.push(`    ${place.file}:${place.line} (${what})`)
-  }
+  if (report.secrets.length) lines.push('', ...describeSecrets(report.secrets))
   lines.push('', 'This compares framework names only. A build can still find missing pieces inside them.')
   return lines.join('\n')
 }
