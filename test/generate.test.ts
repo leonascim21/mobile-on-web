@@ -35,7 +35,7 @@ test('compiles the code an iPhone would', () => {
   expect(asOnPhone('Double((1 << 53) - 1)')).toBe('Double((Int64(1) << 53) - 1)')
   same('Double(1 << 30) + f(1 << 40) // Double(1 << 53)')
   expect(asOnPhone('@IBDesignable class A {\n@objc (b) func c() {} }')).toBe('              class A {\n          func c() {} }')
-  // What a storyboard fills in stays, for the compiler to refuse.
+  // Outlets are for generate/interface.ts.
   same('@IBOutlet weak var a: UILabel!')
   expect(asOnPhone('a(#keyPath(Player.item.isReady), #keyPath(CALayer.isHidden), #keyPath(own), "#keyPath(A.b)")')).toBe('a("item.isReady", "hidden", "own", "#keyPath(A.b)")')
   same('#if os(WASI)')

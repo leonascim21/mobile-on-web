@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="23504" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="Mor-ec-tr1">
+    <device id="retina6_12" orientation="portrait" appearance="light"/>
+    <scenes>
+        <!--More-->
+        <scene sceneID="Mor-es-cn1">
+            <objects>
+                <viewController storyboardIdentifier="More" title="More" useStoryboardIdentifierAsRestorationIdentifier="YES" id="Mor-ec-tr1" customClass="MoreController" customModule="Garden" customModuleProvider="target" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="Mor-ev-ew1">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" usesAttributedText="YES" lineBreakMode="tailTruncation" numberOfLines="0" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="Mor-el-bl1">
+                                <rect key="frame" x="20" y="138" width="353" height="21"/>
+                                <attributedString key="attributedText">
+                                    <fragment content="More ">
+                                        <attributes>
+                                            <color key="NSColor" red="0.0" green="0.0" blue="0.0" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                                            <font key="NSFont" metaFont="system" size="17"/>
+                                        </attributes>
+                                    </fragment>
+                                    <fragment content="about plants">
+                                        <attributes>
+                                            <color key="NSColor" red="0.20000000000000001" green="0.45000000000000001" blue="0.25" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                                            <font key="NSFont" metaFont="system" size="17"/>
+                                        </attributes>
+                                    </fragment>
+                                </attributedString>
+                                <nil key="highlightedColor"/>
+                            </label>
+                            <view contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="Mor-et-nt1">
+                                <rect key="frame" x="20" y="175" width="353" height="8"/>
+                                <color key="backgroundColor" systemColor="systemGreenColor"/>
+                                <constraints>
+                                    <constraint firstAttribute="height" constant="8" id="Mor-eh-co1"/>
+                                </constraints>
+                            </view>
+                        </subviews>
+                        <viewLayoutGuide key="safeArea" id="Mor-es-af1"/>
+                        <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+                        <constraints>
+                            <constraint firstItem="Mor-el-bl1" firstAttribute="top" secondItem="Mor-es-af1" secondAttribute="top" constant="20" id="Mor-e1-co1"/>
+                            <constraint firstItem="Mor-el-bl1" firstAttribute="leading" secondItem="Mor-es-af1" secondAttribute="leading" constant="20" id="Mor-e2-co1"/>
+                            <constraint firstItem="Mor-es-af1" firstAttribute="trailing" secondItem="Mor-el-bl1" secondAttribute="trailing" constant="20" id="Mor-e3-co1"/>
+                            <constraint firstItem="Mor-et-nt1" firstAttribute="top" secondItem="Mor-el-bl1" secondAttribute="bottom" constant="16" id="Mor-e4-co1"/>
+                            <constraint firstItem="Mor-et-nt1" firstAttribute="leading" secondItem="Mor-el-bl1" secondAttribute="leading" id="Mor-e5-co1"/>
+                            <constraint firstItem="Mor-et-nt1" firstAttribute="width" secondItem="Mor-ev-ew1" secondAttribute="width" multiplier="0.5" id="Mor-e6-co1"/>
+                        </constraints>
+                    </view>
+                    <connections>
+                        <outlet property="tint" destination="Mor-et-nt1" id="Mor-o1-ou1"/>
+                        <outlet property="titleLabel" destination="Mor-el-bl1" id="Mor-o2-ou1"/>
+                    </connections>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Mor-ef-rs1" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="0.0" y="0.0"/>
+        </scene>
+    </scenes>
+    <resources>
+        <systemColor name="systemBackgroundColor">
+            <color white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+        </systemColor>
+        <systemColor name="systemGreenColor">
+            <color red="0.20392156862745098" green="0.7803921568627451" blue="0.34901960784313724" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </systemColor>
+    </resources>
+</document>

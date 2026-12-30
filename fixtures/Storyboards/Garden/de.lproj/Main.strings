@@ -1,0 +1,11 @@
+/* Class = "UINavigationItem"; title = "Plants"; ObjectID = "Pla-nt-nav"; */
+"Pla-nt-nav.title" = "Pflanzen";
+
+/* Class = "UIButton"; normalTitle = "Water"; ObjectID = "Det-wa-ter"; */
+"Det-wa-ter.normalTitle" = "Gießen";
+
+/* Class = "UITextField"; placeholder = "Name"; ObjectID = "Add-na-fld"; */
+"Add-na-fld.placeholder" = "Name der Pflanze";
+
+/* Class = "UITableViewSection"; headerTitle = "Care"; ObjectID = "Set-ca-sec"; */
+"Set-ca-sec.headerTitle" = "Pflege";

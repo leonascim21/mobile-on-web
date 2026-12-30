@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, extname, join, relative, resolve } from 'node:path'
 import { home } from '../home.ts'
 import type { Report } from '../inspect.ts'
+import { builtName, isInterface } from '../interface.ts'
 import { available, shims, simulated } from '../runtime.ts'
 import { blank, importedModule } from '../swift.ts'
 import type { Pin } from '../xcode/pins.ts'
@@ -9,7 +10,8 @@ import { moduleNameOf } from '../xcode/settings.ts'
 import { edited, withCellsThatCanBeMade, withEmptyLayers, withoutDescriptions, withoutTwins } from './edits.ts'
 import { withDelegatesThatCanBeMade } from './delegates.ts'
 import { withOverridesInClasses } from './extensions.ts'
-import { asOnPhone, asOnWeb, withoutOutlets } from './source.ts'
+import { type InterfaceFile, withInterface } from './interface.ts'
+import { asOnPhone, asOnWeb } from './source.ts'
 import { withOptionalRequirements } from './optional.ts'
 import { cPartsOf, missingLibrary, sqliteFor } from './c.ts'
 import { applies, type Module, settingsFromPackage, settingsFromXcode } from './package.ts'
@@ -25,6 +27,8 @@ export interface Source extends Module {
   isPretended?: true
   /** What in it can't be there, for the report. */
   lost?: string[]
+  /** The app's storyboards and xibs as the page reads them, by their place among its files. A package has them in its own. */
+  interfaces?: Map<string, string>
 }
 
 /** Modules of packages that can't be built, and why. */
@@ -50,9 +54,9 @@ export const placeOf = (file: string, base: string) => relative(base, file).repl
 
 const isLfsNote = (file: string) => statSync(file).size < 1024 && readFileSync(file, 'latin1').startsWith('version https://git-lfs.github.com/spec/')
 
-/** Screens and data models made in Xcode, which nothing here can compile, among these files. A folder of one counts once. */
+/** Data models made in Xcode, which nothing here can compile, among these files. A folder of one counts once. */
 export const notCompiled = (files: string[]): string[] =>
-  [...new Set(files.flatMap(file => /^.*?\.(?:xcdatamodeld?|storyboard|xib|intentdefinition)(?=\/|$)/.exec(file)?.[0] ?? []))]
+  [...new Set(files.flatMap(file => /^.*?\.(?:xcdatamodeld?|intentdefinition)(?=\/|$)/.exec(file)?.[0] ?? []))]
 export const whatIsMissing = (file: string) => `What is in \`${file}\` is missing, because it can’t be compiled for a browser yet.`
 
 /** Where the files of a package from the web are in the generated one. Its places are also what "overrides" takes. */
@@ -267,9 +271,8 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
   const inPage = all.filter(module => module.kind !== 'c' && module.kind !== 'macro' && module.platform !== 'computer')
   withOptionalRequirements(inPage.map(module => module.files))
   withCellsThatCanBeMade(inPage.map(module => module.files))
+  bringInterfaces(inPage, interfacesIn(base, target.resources), path => relative(root, join(base, path)))
   for (const module of inPage) {
-    // An app's outlets are filled by its storyboards, which aren't built yet. A package mostly makes its views itself.
-    if (module.from) for (const [name, file] of module.files) if (typeof file === 'string' && file.includes('@IB')) module.files.set(name, withoutOutlets(file))
     withDelegatesThatCanBeMade(module.files)
     withOverridesInClasses(module.files, module.platform === 'web' ? asOnWeb : asOnPhone)
     for (const [name, file] of module.files) if (typeof file === 'string') module.files.set(name, withoutDescriptions(file))
@@ -281,6 +284,27 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
   }
   withEmptyLayers(inPage.map(module => module.files))
   return [...standIns.values(), ...all]
+}
+
+/** The storyboards and xibs of the app, by their paths. A folder of a language has its own. */
+const interfacesIn = (base: string, resources: string[]): Map<string, string> => new Map(resources
+  .flatMap(path => extname(path) === '.lproj' ? readdirSync(join(base, path)).sort().map(name => join(path, name)) : [path])
+  .filter(path => isInterface(path) && existsSync(join(base, path))).map(path => [path, readFileSync(join(base, path), 'utf8')]))
+
+/** Compiles the storyboards and xibs of the app and its packages, and has their classes answer to them. */
+export function bringInterfaces(modules: Source[], own: Map<string, string>, shown = (path: string) => path): void {
+  const app = modules.find(module => module.isApp), files: InterfaceFile[] = app ? [...own].map(([file, xml]) => ({ file, module: app.name, xml, shown: shown(file) })) : []
+  for (const module of modules) for (const [file, content] of module.files) {
+    if (isInterface(file) && typeof content !== 'string') files.push({ file, module: module.name, xml: Buffer.from(content).toString() })
+  }
+  for (const [{ file, module }, json] of withInterface(modules, files)) {
+    const holder = modules.find(one => one.name === module)!, name = builtName(file)
+    if (holder === app && own.has(file)) { (holder.interfaces ??= new Map()).set(file, json); continue }
+    holder.files.delete(file)
+    holder.files.set(name, Buffer.from(json))
+    // A package's manifest names what isn't in a folder of its own.
+    holder.resources = holder.resources.map(one => one.replace(JSON.stringify(file), JSON.stringify(name)))
+  }
 }
 
 /** On an iPhone, UIKit brings Core Text with it, and AVFoundation the system's sounds. Here they are modules of their own, which few apps need. */

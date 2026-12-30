@@ -3,6 +3,7 @@ import { basename, extname, join, relative, resolve } from 'node:path'
 import { compiledLines, isGiven } from './generate/conditions.ts'
 import { conditionsOf } from './generate/package.ts'
 import { asOnPhone } from './generate/source.ts'
+import { isInterface, openInterface } from './interface.ts'
 import { available, simulated } from './runtime.ts'
 import { blank, importedModule } from './swift.ts'
 import { textsIn, withoutUnknown } from './xcode/info.ts'
@@ -57,11 +58,11 @@ export function kindOf(folder: string): 'ios' | 'expo' | undefined {
   return findXcodeproj(folder) ? 'ios' : undefined
 }
 
-/** Data models and screens made in Xcode. A launch screen isn't missed: a demo has its own loading screen. */
+/** Data models made in Xcode, and storyboards and xibs that can't be read. A launch screen isn't missed: a demo has its own loading screen. */
 function notCompiled(folder: string, resources: string[]): string[] {
   return resources
     .flatMap(path => extname(path) === '.lproj' ? readdirSync(join(folder, path)).sort().map(name => join(path, name)) : [path])
-    .filter(path => /\.(?:xcdatamodeld?|storyboard|xib|intentdefinition)$/.test(path) && !/^Launch ?Screen\b/i.test(basename(path)))
+    .filter(path => /\.(?:xcdatamodeld?|storyboard|xib|intentdefinition)$/.test(path) && !/^Launch ?Screen\b/i.test(basename(path)) && !(isInterface(path) && existsSync(join(folder, path)) && typeof openInterface(readFileSync(join(folder, path), 'utf8'), path) !== 'string'))
 }
 
 function codeUnder(folder: string, skipped: string[]): string[] {

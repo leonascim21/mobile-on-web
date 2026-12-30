@@ -1,0 +1,21 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	objectVersion = 77;
+	objects = {
+		C00000000000000000000001 /* Project object */ = {isa = PBXProject; buildConfigurationList = C00000000000000000000010; developmentRegion = en; knownRegions = (en, Base, de); mainGroup = C00000000000000000000002; targets = (C00000000000000000000003 /* Garden */); };
+		C00000000000000000000002 = {isa = PBXGroup; children = (C00000000000000000000005); sourceTree = "<group>"; };
+		C00000000000000000000003 /* Garden */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C00000000000000000000010;
+			buildPhases = ();
+			fileSystemSynchronizedGroups = (C00000000000000000000005 /* Garden */);
+			name = Garden;
+			productType = "com.apple.product-type.application";
+		};
+		C00000000000000000000005 /* Garden */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Garden; sourceTree = "<group>"; };
+		C00000000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (C00000000000000000000011); };
+		C00000000000000000000011 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {INFOPLIST_FILE = Garden/Info.plist; MARKETING_VERSION = 1.0; PRODUCT_BUNDLE_IDENTIFIER = com.example.garden; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; name = Debug; };
+	};
+	rootObject = C00000000000000000000001 /* Project object */;
+}

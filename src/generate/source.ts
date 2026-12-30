@@ -128,11 +128,15 @@ export const withoutOutlets = (source: string): string => {
   return source.replace(/@IB(?:Outlet|SegueAction)\b/g, (word, at: number) => code.startsWith(word, at) ? ' '.repeat(word.length) : word)
 }
 
+/** The words Swift doesn't put a `With` in front of or behind. */
+const prepositions = new Set('above after along alongside as at before below by following for from given in including inside into matching of on passing preceding since to until using via when with within'.split(' '))
+
 /** `move(_:with:)` as Objective-C writes it: `move:with:`. */
-function selectorName(name: string, labels: string): string {
+export function selectorName(name: string, labels: string): string {
   const [first, ...rest] = labels.slice(1, -1).split(':').slice(0, -1)
   if (first === undefined) return name
-  const start = first === '_' ? '' : /^(?:with|for|by|at|in|on|to|from)/.test(first) ? first[0]!.toUpperCase() + first.slice(1) : `With${first[0]!.toUpperCase()}${first.slice(1)}`
+  const isJoined = [/^[A-Z]*[a-z]*/.exec(first)![0], /[A-Z]?[a-z]*$/.exec(name)![0]].some(word => prepositions.has(word.toLowerCase()))
+  const start = first === '_' ? '' : `${isJoined ? '' : 'With'}${first[0]!.toUpperCase()}${first.slice(1)}`
   return `${name}${start}:${rest.map(label => `${label === '_' ? '' : label}:`).join('')}`
 }
 

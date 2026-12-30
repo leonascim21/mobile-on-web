@@ -353,13 +353,17 @@ test('takes nothing of this computer into a demo, and says what a package keeps 
   await expect(collect(app({ Out: 'Out' }, [out], 'import Out\n'))).rejects.toThrow('out says that the files of Out are outside the package, at ../../private')
 })
 
-test('takes a package’s translations, and says which of its files nothing can compile', async () => {
+test('takes a package’s translations and xibs, and says which of its files nothing can compile', async () => {
+  const xib = '<document targetRuntime="iOS.CocoaTouch"><objects><view id="a" customClass="Card" customModuleProvider="target"/></objects></document>'
   const kit = packageOnWeb('Kit', {
-    'Sources/Kit/A.swift': '', 'Sources/Kit/Texts/en.lproj/Kit.strings': '', 'Sources/Kit/Some.bundle/en.lproj/No.strings': '', 'Sources/Kit/Card.xib': '', 'Sources/Kit/Model.xcdatamodeld/One.xcdatamodel/contents': '',
+    'Sources/Kit/A.swift': 'import UIKit\npublic final class Card: UIView {}\n', 'Sources/Kit/Texts/en.lproj/Kit.strings': '', 'Sources/Kit/Some.bundle/en.lproj/No.strings': '', 'Sources/Kit/Old.xib': '', 'Sources/Kit/Texts/Base.lproj/Card.xib': xib, 'Sources/Kit/Row.xib': xib, 'Sources/Kit/Model.xcdatamodeld/One.xcdatamodel/contents': '',
   }, { targets: { Kit: {} } })
   const module = (await collect(app({ Kit: 'Kit' }, [kit], 'import Kit\n')))[1]!, at = '_packages/kit/Sources/Kit/'
-  expect(module.resources).toEqual([`${at}Card.xib`, `${at}Model.xcdatamodeld`, `${at}Texts/en.lproj`].map(path => `.process("${path}")`))
-  expect(module.lost).toEqual(['Card.xib', 'Model.xcdatamodeld'].map(name => `What is in \`${at}${name}\` is missing, because it can’t be compiled for a browser yet.`))
+  const nib = '{"version":1,"setup":["Kit._InterfaceSetup_Kit"],"objects":[{"id":"a","is":"view","class":"Kit.Card"}]}'
+  expect(String(module.files.get(`${at}Row.nib`))).toBe(nib)
+  expect(String(module.files.get(`${at}Texts/Base.lproj/Card.nib`))).toBe(nib)
+  expect(module.resources).toEqual([`${at}Model.xcdatamodeld`, `${at}Old.xib`, `${at}Row.nib`, `${at}Texts/Base.lproj`, `${at}Texts/en.lproj`].map(path => `.process("${path}")`))
+  expect(module.lost).toEqual([`What is in \`${at}Model.xcdatamodeld\` is missing, because it can’t be compiled for a browser yet.`, `What is in \`${at}Old.xib\` is missing: line 1: not one element.`])
 })
 
 test('leaves out a package that is only for the Mac, and tells of one that code can do without', async () => {

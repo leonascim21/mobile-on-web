@@ -71,3 +71,18 @@ test('an app reads its files and works with its own web pages', async () => {
   expect(framed.filter(line => line.startsWith('phase')).at(-1)).toBe('phase active')
   server.close()
 }, 1_000_000)
+
+test('an app made in Interface Builder shows its screens, and its connections work', async () => {
+  const garden = join(folder, 'Garden')
+  cpSync(new URL('../fixtures/Storyboards', import.meta.url).pathname, garden, { recursive: true })
+  const { out, check } = await build(garden, { fast: true })
+  expect(check).toEqual({ state: 'ready', errors: [], warnings: [] })
+  const report = readFileSync(join(out, 'REPORT.md'), 'utf8')
+  for (const name of ['storyboard', '.xib']) expect(report).not.toContain(name)
+  const { url, server } = await serve(join(out, 'site'), 0)
+  const lines = (await printed(`${url}app.html?args=check`, 'checked')).filter(line => /^(ok|WRONG|checked)/.test(line))
+  server.close()
+  expect(lines.filter(line => line.startsWith('WRONG'))).toEqual([])
+  expect(lines.at(-1)).toBe('checked')
+  expect(lines).toContain('ok unwind')
+}, 1_000_000)

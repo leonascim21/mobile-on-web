@@ -1,0 +1,616 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="23504" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="Tab-ba-ctr">
+    <device id="retina6_12" orientation="portrait" appearance="light"/>
+    <dependencies>
+        <deployment identifier="iOS"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="23506"/>
+        <capability name="Safe area layout guides" minToolsVersion="9.0"/>
+        <capability name="System colors in document resources" minToolsVersion="11.0"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <scenes>
+        <!--Tab Bar Controller-->
+        <scene sceneID="Tab-ba-scn">
+            <objects>
+                <tabBarController id="Tab-ba-ctr" sceneMemberID="viewController">
+                    <tabBar key="tabBar" contentMode="scaleToFill" id="Tab-ba-bar">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="49"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <color key="tintColor" name="Moss"/>
+                    </tabBar>
+                    <connections>
+                        <segue destination="Pla-nt-nvc" kind="relationship" relationship="viewControllers" id="Tab-r1-seg"/>
+                        <segue destination="Set-nv-ctr" kind="relationship" relationship="viewControllers" id="Tab-r2-seg"/>
+                    </connections>
+                </tabBarController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Tab-ba-frs" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="-1100" y="0.0"/>
+        </scene>
+        <!--Plants navigation-->
+        <scene sceneID="Pla-nv-scn">
+            <objects>
+                <navigationController id="Pla-nt-nvc" sceneMemberID="viewController">
+                    <tabBarItem key="tabBarItem" title="Plants" image="leaf" catalog="system" id="Pla-tb-itm"/>
+                    <toolbarItems/>
+                    <navigationBar key="navigationBar" contentMode="scaleToFill" largeTitles="YES" id="Pla-nv-bar">
+                        <rect key="frame" x="0.0" y="118" width="393" height="96"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                    </navigationBar>
+                    <nil name="viewControllers"/>
+                    <connections>
+                        <segue destination="Pla-nt-ctr" kind="relationship" relationship="rootViewController" id="Pla-ro-seg"/>
+                    </connections>
+                </navigationController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Pla-nv-frs" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="-300" y="-400"/>
+        </scene>
+        <!--Plants-->
+        <scene sceneID="Pla-nt-scn">
+            <objects>
+                <tableViewController id="Pla-nt-ctr" customClass="PlantsController" customModule="Garden" customModuleProvider="target" sceneMemberID="viewController">
+                    <tableView key="view" clipsSubviews="YES" contentMode="scaleToFill" alwaysBounceVertical="YES" dataMode="prototypes" style="plain" separatorStyle="default" rowHeight="60" estimatedRowHeight="-1" sectionHeaderHeight="28" sectionFooterHeight="28" id="Pla-nt-tbl">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+                        <view key="tableHeaderView" contentMode="scaleToFill" id="Pla-hd-vew">
+                            <rect key="frame" x="0.0" y="0.0" width="393" height="40"/>
+                            <autoresizingMask key="autoresizingMask"/>
+                            <subviews>
+                                <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="Count" textAlignment="natural" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" id="Pla-co-lbl">
+                                    <rect key="frame" x="20" y="8" width="353" height="24"/>
+                                    <autoresizingMask key="autoresizingMask" widthSizable="YES" flexibleMaxY="YES"/>
+                                    <fontDescription key="fontDescription" style="UICTFontTextStyleSubhead"/>
+                                    <color key="textColor" systemColor="secondaryLabelColor"/>
+                                    <nil key="highlightedColor"/>
+                                </label>
+                            </subviews>
+                        </view>
+                        <prototypes>
+                            <tableViewCell clipsSubviews="YES" contentMode="scaleToFill" preservesSuperviewLayoutMargins="YES" selectionStyle="default" accessoryType="disclosureIndicator" indentationWidth="10" reuseIdentifier="Plant" rowHeight="60" id="Pla-nt-cel" customClass="PlantCell" customModule="Garden" customModuleProvider="target">
+                                <rect key="frame" x="0.0" y="90" width="393" height="60"/>
+                                <autoresizingMask key="autoresizingMask"/>
+                                <tableViewCellContentView key="contentView" opaque="NO" clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="center" preservesSuperviewLayoutMargins="YES" insetsLayoutMarginsFromSafeArea="NO" tableViewCell="Pla-nt-cel" id="Pla-ce-cnt">
+                                    <rect key="frame" x="0.0" y="0.0" width="362" height="60"/>
+                                    <autoresizingMask key="autoresizingMask"/>
+                                    <subviews>
+                                        <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="leaf" catalog="system" translatesAutoresizingMaskIntoConstraints="NO" id="Pla-ce-img">
+                                            <rect key="frame" x="20" y="16" width="28" height="28"/>
+                                            <color key="tintColor" name="Moss"/>
+                                            <constraints>
+                                                <constraint firstAttribute="width" constant="28" id="Pla-im-wid"/>
+                                                <constraint firstAttribute="width" secondItem="Pla-ce-img" secondAttribute="height" multiplier="1:1" id="Pla-im-rat"/>
+                                            </constraints>
+                                        </imageView>
+                                        <stackView opaque="NO" contentMode="scaleToFill" axis="vertical" spacing="2" translatesAutoresizingMaskIntoConstraints="NO" id="Pla-ce-stk">
+                                            <rect key="frame" x="60" y="10" width="282" height="40"/>
+                                            <subviews>
+                                                <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="Name" textAlignment="natural" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="Pla-ce-nam">
+                                                    <fontDescription key="fontDescription" type="system" weight="semibold" pointSize="17"/>
+                                                    <nil key="textColor"/>
+                                                    <nil key="highlightedColor"/>
+                                                </label>
+                                                <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="Kind" textAlignment="natural" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="Pla-ce-kin">
+                                                    <fontDescription key="fontDescription" type="system" pointSize="13"/>
+                                                    <color key="textColor" systemColor="secondaryLabelColor"/>
+                                                    <nil key="highlightedColor"/>
+                                                </label>
+                                            </subviews>
+                                        </stackView>
+                                    </subviews>
+                                    <constraints>
+                                        <constraint firstItem="Pla-ce-img" firstAttribute="leading" secondItem="Pla-ce-cnt" secondAttribute="leading" constant="20" symbolic="YES" id="Pla-c1-con"/>
+                                        <constraint firstItem="Pla-ce-img" firstAttribute="centerY" secondItem="Pla-ce-cnt" secondAttribute="centerY" id="Pla-c2-con"/>
+                                        <constraint firstItem="Pla-ce-stk" firstAttribute="leading" secondItem="Pla-ce-img" secondAttribute="trailing" constant="12" id="Pla-c3-con"/>
+                                        <constraint firstItem="Pla-ce-stk" firstAttribute="centerY" secondItem="Pla-ce-cnt" secondAttribute="centerY" id="Pla-c4-con"/>
+                                        <constraint firstAttribute="trailing" secondItem="Pla-ce-stk" secondAttribute="trailing" constant="20" symbolic="YES" id="Pla-c5-con"/>
+                                    </constraints>
+                                </tableViewCellContentView>
+                                <connections>
+                                    <outlet property="kindLabel" destination="Pla-ce-kin" id="Pla-o1-out"/>
+                                    <outlet property="nameLabel" destination="Pla-ce-nam" id="Pla-o2-out"/>
+                                    <outlet property="symbolView" destination="Pla-ce-img" id="Pla-o3-out"/>
+                                    <segue destination="Det-ai-ctr" kind="show" identifier="open" id="Pla-op-seg"/>
+                                </connections>
+                            </tableViewCell>
+                        </prototypes>
+                        <connections>
+                            <outlet property="dataSource" destination="Pla-nt-ctr" id="Pla-ds-out"/>
+                            <outlet property="delegate" destination="Pla-nt-ctr" id="Pla-dl-out"/>
+                        </connections>
+                    </tableView>
+                    <navigationItem key="navigationItem" title="Plants" id="Pla-nt-nav">
+                        <barButtonItem key="rightBarButtonItem" systemItem="add" id="Pla-ad-itm">
+                            <connections>
+                                <segue destination="Add-nv-ctr" kind="presentation" identifier="add" id="Pla-ad-seg"/>
+                            </connections>
+                        </barButtonItem>
+                    </navigationItem>
+                    <connections>
+                        <outlet property="countLabel" destination="Pla-co-lbl" id="Pla-co-out"/>
+                    </connections>
+                </tableViewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Pla-nt-frs" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="500" y="-400"/>
+        </scene>
+        <!--Detail-->
+        <scene sceneID="Det-ai-scn">
+            <objects>
+                <viewController storyboardIdentifier="Detail" title="Plant" hidesBottomBarWhenPushed="YES" id="Det-ai-ctr" customClass="DetailController" customModule="Garden" customModuleProvider="target" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="Det-ai-vew">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <view contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="Det-ba-dge" customClass="BadgeView" customModule="Garden" customModuleProvider="target">
+                                <rect key="frame" x="156.5" y="138" width="80" height="80"/>
+                                <color key="backgroundColor" name="Moss"/>
+                                <constraints>
+                                    <constraint firstAttribute="height" constant="80" id="Det-bh-con">
+                                        <variation key="heightClass=compact" constant="40"/>
+                                    </constraint>
+                                    <constraint firstAttribute="width" secondItem="Det-ba-dge" secondAttribute="height" id="Det-bw-con"/>
+                                </constraints>
+                                <userDefinedRuntimeAttributes>
+                                    <userDefinedRuntimeAttribute type="number" keyPath="ring">
+                                        <real key="value" value="3"/>
+                                    </userDefinedRuntimeAttribute>
+                                    <userDefinedRuntimeAttribute type="color" keyPath="ringColor">
+                                        <color key="value" systemColor="systemYellowColor"/>
+                                    </userDefinedRuntimeAttribute>
+                                    <userDefinedRuntimeAttribute type="string" keyPath="note" value="From the storyboard"/>
+                                    <userDefinedRuntimeAttribute type="number" keyPath="corner">
+                                        <integer key="value" value="12"/>
+                                    </userDefinedRuntimeAttribute>
+                                    <userDefinedRuntimeAttribute type="boolean" keyPath="layer.masksToBounds" value="YES"/>
+                                </userDefinedRuntimeAttributes>
+                                <connections>
+                                    <outletCollection property="gestureRecognizers" destination="Det-ta-rec" appends="YES" id="Det-ta-out"/>
+                                </connections>
+                            </view>
+                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="Name" textAlignment="center" lineBreakMode="tailTruncation" numberOfLines="0" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="Det-na-lbl">
+                                <rect key="frame" x="20" y="230" width="353" height="33.5"/>
+                                <fontDescription key="fontDescription" type="boldSystem" pointSize="28"/>
+                                <nil key="textColor"/>
+                                <nil key="highlightedColor"/>
+                            </label>
+                            <stackView opaque="NO" contentMode="scaleToFill" distribution="fillEqually" spacing="8" translatesAutoresizingMaskIntoConstraints="NO" id="Det-st-stk">
+                                <rect key="frame" x="126.5" y="275" width="140" height="34"/>
+                                <subviews>
+                                    <button opaque="NO" tag="1" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="custom" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="Det-s1-btn">
+                                        <accessibility key="accessibilityConfiguration" label="One star"/>
+                                        <state key="normal" image="star" catalog="system"/>
+                                        <state key="selected" image="star.fill" catalog="system"/>
+                                        <connections>
+                                            <action selector="star:" destination="Det-ai-ctr" eventType="touchUpInside" id="Det-s1-act"/>
+                                        </connections>
+                                    </button>
+                                    <button opaque="NO" tag="2" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="custom" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="Det-s2-btn">
+                                        <accessibility key="accessibilityConfiguration" label="Two stars"/>
+                                        <state key="normal" image="star" catalog="system"/>
+                                        <state key="selected" image="star.fill" catalog="system"/>
+                                        <connections>
+                                            <action selector="star:" destination="Det-ai-ctr" eventType="touchUpInside" id="Det-s2-act"/>
+                                        </connections>
+                                    </button>
+                                    <button opaque="NO" tag="3" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="custom" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="Det-s3-btn">
+                                        <accessibility key="accessibilityConfiguration" label="Three stars"/>
+                                        <state key="normal" image="star" catalog="system"/>
+                                        <state key="selected" image="star.fill" catalog="system"/>
+                                        <connections>
+                                            <action selector="star:" destination="Det-ai-ctr" eventType="touchUpInside" id="Det-s3-act"/>
+                                        </connections>
+                                    </button>
+                                </subviews>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="140" id="Det-sw-con"/>
+                                    <constraint firstAttribute="height" constant="34" id="Det-sh-con"/>
+                                </constraints>
+                            </stackView>
+                            <slider opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" value="150" minValue="0.0" maxValue="500" translatesAutoresizingMaskIntoConstraints="NO" id="Det-am-sld">
+                                <rect key="frame" x="18" y="325" width="277" height="31"/>
+                                <connections>
+                                    <action selector="showAmount:" destination="Det-ai-ctr" eventType="valueChanged" id="Det-am-act"/>
+                                </connections>
+                            </slider>
+                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="0 ml" textAlignment="right" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="Det-am-lbl">
+                                <rect key="frame" x="303" y="330" width="70" height="20.5"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" constant="70" id="Det-aw-con"/>
+                                </constraints>
+                                <fontDescription key="fontDescription" style="UICTFontTextStyleBody"/>
+                                <nil key="textColor"/>
+                                <nil key="highlightedColor"/>
+                            </label>
+                            <button opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="system" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="Det-wa-ter">
+                                <rect key="frame" x="20" y="371" width="353" height="44"/>
+                                <constraints>
+                                    <constraint firstAttribute="height" constant="44" id="Det-wh-con"/>
+                                </constraints>
+                                <state key="normal" title="Water">
+                                    <imageReference key="image" image="drop.fill" catalog="system" symbolScale="medium"/>
+                                </state>
+                                <buttonConfiguration key="configuration" style="filled" title="Water">
+                                    <imageReference key="image" image="drop.fill" catalog="system" symbolScale="medium"/>
+                                </buttonConfiguration>
+                                <connections>
+                                    <action selector="water" destination="Det-ai-ctr" eventType="touchUpInside" id="Det-wa-act"/>
+                                </connections>
+                            </button>
+                            <tableView clipsSubviews="YES" contentMode="scaleToFill" alwaysBounceVertical="YES" style="plain" separatorStyle="default" rowHeight="44" estimatedRowHeight="-1" sectionHeaderHeight="-1" sectionFooterHeight="-1" translatesAutoresizingMaskIntoConstraints="NO" id="Det-no-tbl">
+                                <rect key="frame" x="0.0" y="431" width="393" height="387"/>
+                                <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+                                <connections>
+                                    <outlet property="dataSource" destination="Det-ai-ctr" id="Det-ds-out"/>
+                                </connections>
+                            </tableView>
+                        </subviews>
+                        <viewLayoutGuide key="safeArea" id="Det-sa-fea"/>
+                        <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+                        <constraints>
+                            <constraint firstItem="Det-ba-dge" firstAttribute="top" secondItem="Det-sa-fea" secondAttribute="top" constant="20" id="Det-c1-con"/>
+                            <constraint firstItem="Det-ba-dge" firstAttribute="centerX" secondItem="Det-ai-vew" secondAttribute="centerX" id="Det-c2-con"/>
+                            <constraint firstItem="Det-na-lbl" firstAttribute="top" secondItem="Det-ba-dge" secondAttribute="bottom" constant="12" id="Det-c3-con"/>
+                            <constraint firstItem="Det-na-lbl" firstAttribute="leading" secondItem="Det-sa-fea" secondAttribute="leading" constant="20" id="Det-c4-con"/>
+                            <constraint firstItem="Det-sa-fea" firstAttribute="trailing" secondItem="Det-na-lbl" secondAttribute="trailing" constant="20" id="Det-c5-con"/>
+                            <constraint firstItem="Det-st-stk" firstAttribute="top" secondItem="Det-na-lbl" secondAttribute="bottom" constant="12" id="Det-c6-con"/>
+                            <constraint firstItem="Det-st-stk" firstAttribute="centerX" secondItem="Det-ai-vew" secondAttribute="centerX" id="Det-c7-con"/>
+                            <constraint firstItem="Det-am-sld" firstAttribute="top" secondItem="Det-st-stk" secondAttribute="bottom" constant="16" id="Det-c8-con"/>
+                            <constraint firstItem="Det-am-sld" firstAttribute="leading" secondItem="Det-sa-fea" secondAttribute="leading" constant="20" id="Det-c9-con"/>
+                            <constraint firstItem="Det-am-lbl" firstAttribute="leading" secondItem="Det-am-sld" secondAttribute="trailing" constant="8" symbolic="YES" id="Det-d1-con"/>
+                            <constraint firstItem="Det-am-lbl" firstAttribute="centerY" secondItem="Det-am-sld" secondAttribute="centerY" id="Det-d2-con"/>
+                            <constraint firstItem="Det-sa-fea" firstAttribute="trailing" secondItem="Det-am-lbl" secondAttribute="trailing" constant="20" id="Det-d3-con"/>
+                            <constraint firstItem="Det-wa-ter" firstAttribute="top" secondItem="Det-am-sld" secondAttribute="bottom" constant="16" id="Det-d4-con"/>
+                            <constraint firstItem="Det-wa-ter" firstAttribute="leading" secondItem="Det-sa-fea" secondAttribute="leading" constant="20" id="Det-d5-con"/>
+                            <constraint firstItem="Det-sa-fea" firstAttribute="trailing" secondItem="Det-wa-ter" secondAttribute="trailing" constant="20" id="Det-d6-con"/>
+                            <constraint firstItem="Det-no-tbl" firstAttribute="top" secondItem="Det-wa-ter" secondAttribute="bottom" constant="16" id="Det-d7-con"/>
+                            <constraint firstItem="Det-no-tbl" firstAttribute="leading" secondItem="Det-sa-fea" secondAttribute="leading" id="Det-d8-con"/>
+                            <constraint firstItem="Det-sa-fea" firstAttribute="trailing" secondItem="Det-no-tbl" secondAttribute="trailing" id="Det-d9-con"/>
+                            <constraint firstItem="Det-sa-fea" firstAttribute="bottom" secondItem="Det-no-tbl" secondAttribute="bottom" id="Det-e1-con"/>
+                        </constraints>
+                    </view>
+                    <navigationItem key="navigationItem" largeTitleDisplayMode="never" id="Det-nv-itm"/>
+                    <connections>
+                        <outlet property="amountLabel" destination="Det-am-lbl" id="Det-o1-out"/>
+                        <outlet property="amountSlider" destination="Det-am-sld" id="Det-o2-out"/>
+                        <outlet property="badge" destination="Det-ba-dge" id="Det-o3-out"/>
+                        <outlet property="badgeHeight" destination="Det-bh-con" id="Det-o4-out"/>
+                        <outlet property="nameLabel" destination="Det-na-lbl" id="Det-o5-out"/>
+                        <outlet property="notesTable" destination="Det-no-tbl" id="Det-o6-out"/>
+                        <outletCollection property="stars" destination="Det-s1-btn" id="Det-o7-out"/>
+                        <outletCollection property="stars" destination="Det-s2-btn" id="Det-o8-out"/>
+                        <outletCollection property="stars" destination="Det-s3-btn" id="Det-o9-out"/>
+                    </connections>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Det-ai-frs" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+                <tapGestureRecognizer id="Det-ta-rec">
+                    <connections>
+                        <action selector="tapped:" destination="Det-ba-dge" id="Det-ta-act"/>
+                    </connections>
+                </tapGestureRecognizer>
+            </objects>
+            <point key="canvasLocation" x="1300" y="-800"/>
+        </scene>
+        <!--Add navigation-->
+        <scene sceneID="Add-nv-scn">
+            <objects>
+                <navigationController modalPresentationStyle="fullScreen" id="Add-nv-ctr" sceneMemberID="viewController">
+                    <toolbarItems/>
+                    <navigationBar key="navigationBar" contentMode="scaleToFill" id="Add-nv-bar">
+                        <rect key="frame" x="0.0" y="118" width="393" height="44"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                    </navigationBar>
+                    <nil name="viewControllers"/>
+                    <connections>
+                        <segue destination="Add-pl-ctr" kind="relationship" relationship="rootViewController" id="Add-ro-seg"/>
+                    </connections>
+                </navigationController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Add-nv-frs" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="1300" y="0.0"/>
+        </scene>
+        <!--Add-->
+        <scene sceneID="Add-pl-scn">
+            <objects>
+                <viewController id="Add-pl-ctr" customClass="AddController" customModule="Garden" customModuleProvider="target" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="Add-pl-vew">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <textField opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="left" contentVerticalAlignment="center" borderStyle="roundedRect" placeholder="Name" textAlignment="natural" clearButtonMode="whileEditing" minimumFontSize="17" translatesAutoresizingMaskIntoConstraints="NO" id="Add-na-fld">
+                                <rect key="frame" x="20" y="138" width="353" height="34"/>
+                                <fontDescription key="fontDescription" type="system" pointSize="17"/>
+                                <textInputTraits key="textInputTraits" autocapitalizationType="words" autocorrectionType="no" returnKeyType="done"/>
+                                <connections>
+                                    <action selector="changed:" destination="Add-pl-ctr" eventType="editingChanged" id="Add-ch-act"/>
+                                    <outlet property="delegate" destination="Add-pl-ctr" id="Add-de-out"/>
+                                </connections>
+                            </textField>
+                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" textAlignment="natural" lineBreakMode="tailTruncation" numberOfLines="0" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="Add-hi-lbl">
+                                <rect key="frame" x="20" y="184" width="353" height="33"/>
+                                <string key="text">Any name will do.
+It shows in the list.</string>
+                                <fontDescription key="fontDescription" type="system" pointSize="13"/>
+                                <color key="textColor" red="0.40000000000000002" green="0.40000000000000002" blue="0.45000000000000001" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                                <nil key="highlightedColor"/>
+                            </label>
+                        </subviews>
+                        <viewLayoutGuide key="safeArea" id="Add-sa-fea"/>
+                        <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+                        <constraints>
+                            <constraint firstItem="Add-na-fld" firstAttribute="top" secondItem="Add-sa-fea" secondAttribute="top" constant="20" symbolic="YES" id="Add-c1-con"/>
+                            <constraint firstItem="Add-na-fld" firstAttribute="leading" secondItem="Add-sa-fea" secondAttribute="leading" constant="20" id="Add-c2-con"/>
+                            <constraint firstItem="Add-sa-fea" firstAttribute="trailing" secondItem="Add-na-fld" secondAttribute="trailing" constant="20" id="Add-c3-con"/>
+                            <constraint firstItem="Add-hi-lbl" firstAttribute="top" secondItem="Add-na-fld" secondAttribute="bottom" constant="12" id="Add-c4-con"/>
+                            <constraint firstItem="Add-hi-lbl" firstAttribute="leading" secondItem="Add-na-fld" secondAttribute="leading" id="Add-c5-con"/>
+                            <constraint firstItem="Add-hi-lbl" firstAttribute="trailing" secondItem="Add-na-fld" secondAttribute="trailing" id="Add-c6-con"/>
+                        </constraints>
+                    </view>
+                    <navigationItem key="navigationItem" title="New plant" id="Add-nv-itm">
+                        <barButtonItem key="leftBarButtonItem" systemItem="cancel" id="Add-ca-itm">
+                            <connections>
+                                <segue destination="Add-ex-itt" kind="unwind" identifier="cancel" unwindAction="backToPlants:" id="Add-ca-seg"/>
+                            </connections>
+                        </barButtonItem>
+                        <barButtonItem key="rightBarButtonItem" title="Save" style="done" id="Add-sv-itm">
+                            <connections>
+                                <segue destination="Add-ex-itt" kind="unwind" identifier="save" unwindAction="backToPlants:" id="Add-sv-seg"/>
+                            </connections>
+                        </barButtonItem>
+                    </navigationItem>
+                    <connections>
+                        <outlet property="nameField" destination="Add-na-fld" id="Add-o1-out"/>
+                        <outlet property="saveItem" destination="Add-sv-itm" id="Add-o2-out"/>
+                    </connections>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Add-pl-frs" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+                <exit id="Add-ex-itt" userLabel="Exit" sceneMemberID="exit"/>
+            </objects>
+            <point key="canvasLocation" x="2100" y="0.0"/>
+        </scene>
+        <!--Settings navigation-->
+        <scene sceneID="Set-nv-scn">
+            <objects>
+                <navigationController id="Set-nv-ctr" sceneMemberID="viewController">
+                    <tabBarItem key="tabBarItem" title="Settings" image="gearshape" catalog="system" id="Set-tb-itm"/>
+                    <toolbarItems/>
+                    <navigationBar key="navigationBar" contentMode="scaleToFill" id="Set-nv-bar">
+                        <rect key="frame" x="0.0" y="118" width="393" height="44"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                    </navigationBar>
+                    <nil name="viewControllers"/>
+                    <connections>
+                        <segue destination="Set-ti-ctr" kind="relationship" relationship="rootViewController" id="Set-ro-seg"/>
+                    </connections>
+                </navigationController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Set-nv-frs" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="-300" y="600"/>
+        </scene>
+        <!--Settings-->
+        <scene sceneID="Set-ti-scn">
+            <objects>
+                <tableViewController id="Set-ti-ctr" customClass="SettingsController" customModule="Garden" customModuleProvider="target" sceneMemberID="viewController">
+                    <tableView key="view" clipsSubviews="YES" contentMode="scaleToFill" alwaysBounceVertical="YES" dataMode="static" style="insetGrouped" separatorStyle="default" rowHeight="44" estimatedRowHeight="-1" sectionHeaderHeight="18" sectionFooterHeight="18" id="Set-ti-tbl">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <color key="backgroundColor" systemColor="systemGroupedBackgroundColor"/>
+                        <sections>
+                            <tableViewSection headerTitle="Care" footerTitle="Water in the morning." id="Set-ca-sec">
+                                <cells>
+                                    <tableViewCell clipsSubviews="YES" contentMode="scaleToFill" preservesSuperviewLayoutMargins="YES" selectionStyle="none" indentationWidth="10" id="Set-re-cel">
+                                        <rect key="frame" x="20" y="55" width="353" height="44"/>
+                                        <autoresizingMask key="autoresizingMask"/>
+                                        <tableViewCellContentView key="contentView" opaque="NO" clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="center" preservesSuperviewLayoutMargins="YES" insetsLayoutMarginsFromSafeArea="NO" tableViewCell="Set-re-cel" id="Set-re-cnt">
+                                            <rect key="frame" x="0.0" y="0.0" width="353" height="44"/>
+                                            <autoresizingMask key="autoresizingMask"/>
+                                            <subviews>
+                                                <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="Reminders" textAlignment="natural" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="Set-re-lbl">
+                                                    <fontDescription key="fontDescription" type="system" pointSize="17"/>
+                                                    <nil key="textColor"/>
+                                                    <nil key="highlightedColor"/>
+                                                </label>
+                                                <switch opaque="NO" contentMode="scaleToFill" horizontalHuggingPriority="750" verticalHuggingPriority="750" contentHorizontalAlignment="center" contentVerticalAlignment="center" on="YES" translatesAutoresizingMaskIntoConstraints="NO" id="Set-re-swi">
+                                                    <color key="onTintColor" name="Moss"/>
+                                                    <connections>
+                                                        <action selector="remindersChanged:" destination="Set-ti-ctr" eventType="valueChanged" id="Set-re-act"/>
+                                                    </connections>
+                                                </switch>
+                                            </subviews>
+                                            <constraints>
+                                                <constraint firstItem="Set-re-lbl" firstAttribute="leading" secondItem="Set-re-cnt" secondAttribute="leadingMargin" id="Set-c1-con"/>
+                                                <constraint firstItem="Set-re-lbl" firstAttribute="centerY" secondItem="Set-re-cnt" secondAttribute="centerY" id="Set-c2-con"/>
+                                                <constraint firstAttribute="trailingMargin" secondItem="Set-re-swi" secondAttribute="trailing" id="Set-c3-con"/>
+                                                <constraint firstItem="Set-re-swi" firstAttribute="centerY" secondItem="Set-re-cnt" secondAttribute="centerY" id="Set-c4-con"/>
+                                            </constraints>
+                                        </tableViewCellContentView>
+                                    </tableViewCell>
+                                    <tableViewCell clipsSubviews="YES" contentMode="scaleToFill" preservesSuperviewLayoutMargins="YES" selectionStyle="none" indentationWidth="10" textLabel="Set-tm-txt" detailTextLabel="Set-tm-det" style="IBUITableViewCellStyleValue1" id="Set-tm-cel">
+                                        <rect key="frame" x="20" y="99" width="353" height="44"/>
+                                        <autoresizingMask key="autoresizingMask"/>
+                                        <tableViewCellContentView key="contentView" opaque="NO" clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="center" preservesSuperviewLayoutMargins="YES" insetsLayoutMarginsFromSafeArea="NO" tableViewCell="Set-tm-cel" id="Set-tm-cnt">
+                                            <rect key="frame" x="0.0" y="0.0" width="353" height="44"/>
+                                            <autoresizingMask key="autoresizingMask"/>
+                                            <subviews>
+                                                <label opaque="NO" multipleTouchEnabled="YES" contentMode="left" text="Time" textAlignment="natural" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" id="Set-tm-txt">
+                                                    <rect key="frame" x="20" y="12" width="40" height="20.5"/>
+                                                    <autoresizingMask key="autoresizingMask"/>
+                                                    <fontDescription key="fontDescription" type="system" pointSize="17"/>
+                                                    <nil key="textColor"/>
+                                                    <nil key="highlightedColor"/>
+                                                </label>
+                                                <label opaque="NO" multipleTouchEnabled="YES" contentMode="left" text="9:00" textAlignment="right" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" id="Set-tm-det">
+                                                    <rect key="frame" x="298" y="12" width="35" height="20.5"/>
+                                                    <autoresizingMask key="autoresizingMask"/>
+                                                    <fontDescription key="fontDescription" type="system" pointSize="17"/>
+                                                    <color key="textColor" systemColor="secondaryLabelColor"/>
+                                                    <nil key="highlightedColor"/>
+                                                </label>
+                                            </subviews>
+                                        </tableViewCellContentView>
+                                    </tableViewCell>
+                                </cells>
+                            </tableViewSection>
+                            <tableViewSection id="Set-ab-sec">
+                                <cells>
+                                    <tableViewCell clipsSubviews="YES" contentMode="scaleToFill" preservesSuperviewLayoutMargins="YES" selectionStyle="default" accessoryType="disclosureIndicator" indentationWidth="10" textLabel="Set-ab-txt" style="IBUITableViewCellStyleDefault" id="Set-ab-cel">
+                                        <rect key="frame" x="20" y="199" width="353" height="44"/>
+                                        <autoresizingMask key="autoresizingMask"/>
+                                        <tableViewCellContentView key="contentView" opaque="NO" clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="center" preservesSuperviewLayoutMargins="YES" insetsLayoutMarginsFromSafeArea="NO" tableViewCell="Set-ab-cel" id="Set-ab-cnt">
+                                            <rect key="frame" x="0.0" y="0.0" width="323" height="44"/>
+                                            <autoresizingMask key="autoresizingMask"/>
+                                            <subviews>
+                                                <label opaque="NO" multipleTouchEnabled="YES" contentMode="left" text="About" textAlignment="natural" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" id="Set-ab-txt">
+                                                    <rect key="frame" x="20" y="0.0" width="295" height="44"/>
+                                                    <autoresizingMask key="autoresizingMask"/>
+                                                    <fontDescription key="fontDescription" type="system" pointSize="17"/>
+                                                    <nil key="textColor"/>
+                                                    <nil key="highlightedColor"/>
+                                                </label>
+                                            </subviews>
+                                        </tableViewCellContentView>
+                                        <connections>
+                                            <segue destination="Abo-ut-ctr" kind="show" id="Set-ab-seg"/>
+                                        </connections>
+                                    </tableViewCell>
+                                </cells>
+                            </tableViewSection>
+                        </sections>
+                        <connections>
+                            <outlet property="dataSource" destination="Set-ti-ctr" id="Set-ds-out"/>
+                            <outlet property="delegate" destination="Set-ti-ctr" id="Set-dl-out"/>
+                        </connections>
+                    </tableView>
+                    <navigationItem key="navigationItem" title="Settings" id="Set-nv-itm"/>
+                    <connections>
+                        <outlet property="reminders" destination="Set-re-swi" id="Set-o1-out"/>
+                        <outlet property="timeCell" destination="Set-tm-cel" id="Set-o2-out"/>
+                    </connections>
+                </tableViewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Set-ti-frs" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="500" y="600"/>
+        </scene>
+        <!--About-->
+        <scene sceneID="Abo-ut-scn">
+            <objects>
+                <viewController title="About" id="Abo-ut-ctr" customClass="AboutController" customModule="Garden" customModuleProvider="target" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="Abo-ut-vew">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <containerView opaque="NO" contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="Abo-ho-ldr">
+                                <rect key="frame" x="20" y="138" width="353" height="120"/>
+                                <constraints>
+                                    <constraint firstAttribute="height" constant="120" id="Abo-hh-con"/>
+                                </constraints>
+                                <connections>
+                                    <segue destination="Fac-ts-ctr" kind="embed" identifier="facts" id="Abo-em-seg"/>
+                                </connections>
+                            </containerView>
+                            <button opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="system" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="Abo-mo-btn">
+                                <rect key="frame" x="20" y="274" width="353" height="44"/>
+                                <constraints>
+                                    <constraint firstAttribute="height" constant="44" id="Abo-mh-con"/>
+                                </constraints>
+                                <fontDescription key="fontDescription" type="system" pointSize="17"/>
+                                <state key="normal" title="More"/>
+                                <connections>
+                                    <action selector="more:" destination="Abo-ut-frs" eventType="touchUpInside" id="Abo-mo-act"/>
+                                </connections>
+                            </button>
+                        </subviews>
+                        <viewLayoutGuide key="safeArea" id="Abo-sa-fea"/>
+                        <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+                        <constraints>
+                            <constraint firstItem="Abo-ho-ldr" firstAttribute="top" secondItem="Abo-sa-fea" secondAttribute="top" constant="20" id="Abo-c1-con"/>
+                            <constraint firstItem="Abo-ho-ldr" firstAttribute="leading" secondItem="Abo-sa-fea" secondAttribute="leading" constant="20" id="Abo-c2-con"/>
+                            <constraint firstItem="Abo-sa-fea" firstAttribute="trailing" secondItem="Abo-ho-ldr" secondAttribute="trailing" constant="20" id="Abo-c3-con"/>
+                            <constraint firstItem="Abo-mo-btn" firstAttribute="top" secondItem="Abo-ho-ldr" secondAttribute="bottom" constant="16" id="Abo-c4-con"/>
+                            <constraint firstItem="Abo-mo-btn" firstAttribute="leading" secondItem="Abo-ho-ldr" secondAttribute="leading" id="Abo-c5-con"/>
+                            <constraint firstItem="Abo-mo-btn" firstAttribute="trailing" secondItem="Abo-ho-ldr" secondAttribute="trailing" id="Abo-c6-con"/>
+                        </constraints>
+                    </view>
+                    <navigationItem key="navigationItem" id="Abo-nv-itm">
+                        <barButtonItem key="rightBarButtonItem" title="Help" id="Abo-he-itm">
+                            <connections>
+                                <action selector="help:" destination="Abo-ut-ctr" id="Abo-he-act"/>
+                            </connections>
+                        </barButtonItem>
+                    </navigationItem>
+                    <connections>
+                        <outlet property="holder" destination="Abo-ho-ldr" id="Abo-o1-out"/>
+                        <segue destination="Mor-re-fer" kind="show" identifier="more" id="Abo-mo-seg"/>
+                    </connections>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Abo-ut-frs" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="1300" y="800"/>
+        </scene>
+        <!--Facts-->
+        <scene sceneID="Fac-ts-scn">
+            <objects>
+                <viewController id="Fac-ts-ctr" customClass="FactsController" customModule="Garden" customModuleProvider="target" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="Fac-ts-vew">
+                        <rect key="frame" x="0.0" y="0.0" width="353" height="120"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="Fact" textAlignment="center" lineBreakMode="tailTruncation" numberOfLines="0" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="Fac-ts-lbl">
+                                <rect key="frame" x="16" y="50" width="321" height="20.5"/>
+                                <fontDescription key="fontDescription" type="italicSystem" pointSize="17"/>
+                                <nil key="textColor"/>
+                                <nil key="highlightedColor"/>
+                            </label>
+                        </subviews>
+                        <viewLayoutGuide key="safeArea" id="Fac-sa-fea"/>
+                        <color key="backgroundColor" systemColor="secondarySystemBackgroundColor"/>
+                        <constraints>
+                            <constraint firstItem="Fac-ts-lbl" firstAttribute="centerY" secondItem="Fac-ts-vew" secondAttribute="centerY" id="Fac-c1-con"/>
+                            <constraint firstItem="Fac-ts-lbl" firstAttribute="leading" secondItem="Fac-ts-vew" secondAttribute="leading" constant="16" id="Fac-c2-con"/>
+                            <constraint firstAttribute="trailing" secondItem="Fac-ts-lbl" secondAttribute="trailing" constant="16" id="Fac-c3-con"/>
+                        </constraints>
+                    </view>
+                    <connections>
+                        <outlet property="factLabel" destination="Fac-ts-lbl" id="Fac-o1-out"/>
+                    </connections>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Fac-ts-frs" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="2100" y="600"/>
+        </scene>
+        <!--More-->
+        <scene sceneID="Mor-re-scn">
+            <objects>
+                <viewControllerPlaceholder storyboardName="More" referencedIdentifier="More" id="Mor-re-fer" sceneMemberID="viewController"/>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Mor-re-frs" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="2100" y="1000"/>
+        </scene>
+    </scenes>
+    <resources>
+        <image name="drop.fill" catalog="system" width="96" height="128"/>
+        <image name="gearshape" catalog="system" width="128" height="123"/>
+        <image name="leaf" catalog="system" width="128" height="110"/>
+        <image name="star" catalog="system" width="128" height="116"/>
+        <image name="star.fill" catalog="system" width="128" height="116"/>
+        <namedColor name="Moss">
+            <color red="0.20000000000000001" green="0.45000000000000001" blue="0.25" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </namedColor>
+        <systemColor name="secondaryLabelColor">
+            <color red="0.23529411764705882" green="0.23529411764705882" blue="0.2627450980392157" alpha="0.59999999999999998" colorSpace="custom" customColorSpace="sRGB"/>
+        </systemColor>
+        <systemColor name="secondarySystemBackgroundColor">
+            <color red="0.94901960784313721" green="0.94901960784313721" blue="0.96862745098039216" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </systemColor>
+        <systemColor name="systemBackgroundColor">
+            <color white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+        </systemColor>
+        <systemColor name="systemGroupedBackgroundColor">
+            <color red="0.94901960784313721" green="0.94901960784313721" blue="0.96862745098039216" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </systemColor>
+        <systemColor name="systemYellowColor">
+            <color red="1" green="0.80000000000000004" blue="0.0" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+        </systemColor>
+    </resources>
+</document>
