@@ -7,6 +7,7 @@ import type { Config } from './config.ts'
 import { whatIsMissing } from './generate/modules.ts'
 import type { Report } from './inspect.ts'
 import { isInterface } from './interface.ts'
+import { isLocal, reaches } from './live.ts'
 import { runtime } from './runtime.ts'
 import { type Pin, publicUrl } from './xcode/pins.ts'
 
@@ -41,9 +42,21 @@ const ownLicence = fileURLToPath(new URL('../LICENSE', import.meta.url))
 export const count = (files: number) => `${files} Swift file${files === 1 ? '' : 's'}`
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`
 
+/**
+ * What the first screen asked for in vain, each once and in order. Not what is after the `?`, which is often a key or the time,
+ * and nothing of a live server, which the check leaves out.
+ */
+const unansweredIn = (warnings: string[], { live }: Config) => [...new Set(warnings.flatMap(text => {
+  const [, method, address] = /^\[demo\] No saved answer for (\S+) (\S+)/.exec(text) ?? []
+  if (!method || !address || !URL.canParse(address)) return []
+  const { protocol, host, pathname } = new URL(address)
+  return live.some(one => reaches(one, host)) ? [] : [`${method} ${protocol}//${host}${pathname}`]
+}))].sort()
+
 /** What a build did, for the person who made it. The same build gives the same report. */
 export function reportFor({ name, report, config, simulated, cut = [], lost, bytes, wasm, fast, packages = [], chosen, languages = [], development, check, unchecked }: Outcome): string {
   const list = (items: string[]) => items.map(item => `- ${item}`)
+  const code = (text: string) => `\`${text.replaceAll('`', "'")}\``
   const compressed = brotliCompressSync(wasm, { params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_LGWIN]: 24 } }).length
   const lines = [
     `# ${name} on the web`, '',
@@ -62,7 +75,11 @@ export function reportFor({ name, report, config, simulated, cut = [], lost, byt
       failed: '**No. It crashed when it was opened in Chrome.**',
       timeout: '**It didn’t finish loading in Chrome within a minute, or it stopped responding.**',
     }[check.state])
-    if (check.errors.length) lines.push('', 'Error messages:', '', ...list(check.errors.map(text => `\`${text.replaceAll('`', "'")}\``)))
+    if (check.errors.length) lines.push('', 'Error messages:', '', ...list(check.errors.map(code)))
+    const unanswered = unansweredIn(check.warnings, config)
+    if (unanswered.length) {
+      lines.push('', 'Its first screen asked for these and got no answer:', '', ...list(unanswered.slice(0, 10).map(code)), ...unanswered.length > 10 ? [`- and ${unanswered.length - 10} more`] : [])
+    }
   }
   if (packages.length) {
     lines.push('', '## Packages from the web', '', ...chosen ? ['The project has no `Package.resolved`, so these versions were chosen by the first build on this computer. Another one can get newer ones.', ''] : [],
@@ -73,7 +90,8 @@ export function reportFor({ name, report, config, simulated, cut = [], lost, byt
     ...simulated.map(module => `${module} is simulated.`),
     ...[...config.overrides].map(([path, file]) => (file === null ? `\`${path}\` is left out.` : `\`${path}\` is replaced by your own version.`)),
     ...config.requests.map(one => `${one.method} \`${one.url}\` gets a saved answer.`),
-    `${config.requests.length ? 'All other' : 'All'} network requests fail, as if there were no connection.`,
+    ...config.live.map(({ host }) => `Requests to \`${host}\` go to the real server${isLocal(host) ? ', only in a preview on this computer' : ''}.`),
+    `${config.requests.length + config.live.length ? 'All other' : 'All'} network requests fail, as if there were no connection.`,
     // Why a storyboard or xib isn't there is among what is lost.
     ...report.notCompiled.filter(file => !isInterface(file)).map(whatIsMissing),
     ...cut.map(place => `A number in \`${place}\` doesn’t fit in a browser’s \`Int\` and is a smaller one. \`Int64\` holds it.`),
@@ -85,8 +103,16 @@ export function reportFor({ name, report, config, simulated, cut = [], lost, byt
   if (languages.length > 1) {
     lines.push('', `The app is in ${languages.join(', ')}. The demo shows ${config.language ? `${config.language}, as mobile-on-web.json says` : `the one the visitor’s browser prefers, or else ${development}`}. Add \`?lang=${languages.find(one => one !== (config.language ?? development))}\` to the address to see another one.`)
   }
+  if (config.live.length) {
+    lines.push('', '## It uses real servers', '', ...list([
+      ...check ? ['The check above was made without them, so try the demo with `mobile-on-web preview`.'] : [],
+      'Each server has to allow the address the demo is on (`Access-Control-Allow-Origin: https://your-site`), not that of a page that embeds it. To try it out, also `http://127.0.0.1:8080`. When one refuses, the browser’s console says what is missing.',
+      'What visitors do there is real, and anyone can send what the app sends, also without the demo.',
+    ]))
+  }
   if (report.secrets.length) {
-    lines.push('', '## Check before you publish', '', 'Anyone who opens the demo can read what is compiled into it. These look like secrets:', '',
+    lines.push('', config.live.length ? '## Take these out before you publish' : '## Check before you publish', '',
+      `Anyone who opens the demo can read what is compiled into it.${config.live.length ? ' With a key of a live server they can use it themselves, at your cost.' : ''} These look like secrets:`, '',
       ...list(report.secrets.map(one => `\`${one.file}:${one.line}\` (${one.what})`)))
   }
   return lines.join('\n') + '\n'

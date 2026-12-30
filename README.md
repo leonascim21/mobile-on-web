@@ -100,7 +100,8 @@ This file is optional. Put it in the project folder, or anywhere else and pass i
   "requests": [
     { "url": "https://api.example.com/items", "file": "demo/items.json" },
     { "url": "https://api.example.com/items/*", "method": "DELETE", "status": 204, "file": "demo/empty.json" }
-  ]
+  ],
+  "live": ["api.example.com"]
 }
 ```
 
@@ -112,6 +113,7 @@ This file is optional. Put it in the project folder, or anywhere else and pass i
 | `language` | The language the demo starts in, such as `de`. It has to be one of the app's | The one the visitor's browser prefers, or else the app's own |
 | `overrides` | App files to replace or leave out | None |
 | `requests` | Saved answers for network requests | None |
+| `live` | Servers the demo may really talk to | None |
 
 Any other setting is an error, so a typo doesn't go unnoticed.
 
@@ -126,7 +128,7 @@ Replaces a Swift file of the app, or of one of its packages, in the demo only. T
 
 ### `requests`
 
-A demo has no internet connection. A request made with `URLSession`, or a picture loaded with `AsyncImage`, gets a saved answer from this list. Everything else fails as if the phone were offline. The browser's console shows each request that had no answer.
+A demo has no internet connection unless you list servers under [`live`](#live). A request made with `URLSession`, `Data(contentsOf:)` or `AsyncImage` gets a saved answer from this list, and so does a web page that a `WKWebView` opens. Everything else fails as if the phone were offline. The browser's console shows each request that had no answer, and `REPORT.md` lists those of the first screen.
 
 | Field | What it does | Default |
 |---|---|---|
@@ -136,6 +138,36 @@ A demo has no internet connection. A request made with `URLSession`, or a pictur
 | `status` | The HTTP status, from 200 to 599. Pictures don't use it | `200` |
 
 The first match in the list is used. The content type comes from the file's extension.
+
+A saved web page is closed in like the demo itself: its scripts run, but what it wants from other servers doesn't load. Save it as one file, with its pictures and styles inside.
+
+### `live`
+
+Servers the demo may really talk to. Without this setting it talks to nobody.
+
+```json
+"live": ["api.example.com", "*.example.org", "localhost:3000", { "host": "api.me.com", "cookies": true }]
+```
+
+- An entry is a host, with a port if it needs one, without `https://` and without a path. `*.example.org` stands for every name under `example.org`, but not for `example.org` itself. There is no way to allow every server. If a server sends the app on to another host, list that one too.
+- Where anyone can get a name, such as `*.vercel.app` or `*.amazonaws.com`, a wildcard is refused. Name your own server there.
+- Saved answers win over live servers. That can make a demo safer: a saved answer for `https://api.example.com/*` with the method `DELETE` and the status `403` means the app can't delete anything through the demo.
+- A live server can give the demo data, pictures, sounds, videos and web pages, but never code.
+- A web view can't show the site the demo itself is on. If a wildcard also stands for that site, list the host a web view needs by itself as well.
+- Requests go over `https`, also where the app writes `http`. Only `localhost` can do without, and it only counts in a preview on the same computer.
+- Cookies aren't sent with requests unless you set `"cookies": true`, and then they are the visitor's own for that server. Pictures, sounds, videos and WebSockets always go with the cookies the browser has.
+- Add `?live=0` to the address to open a demo without its live servers. The check at the end of a build does that too, so it orders and deletes nothing. Use `mobile-on-web preview` to try the real thing.
+
+**The server has to allow it.** A browser only lets a page read another server's answers if that server says so (CORS). It has to send `Access-Control-Allow-Origin` with the address the demo is on, such as `https://your-site`. This is not the address of a page that embeds the demo. To try it out, also allow `http://127.0.0.1:8080`. When a server refuses, the app sees "Could not connect to the server." and the browser's console says which headers are missing. If the server isn't yours, you can:
+
+- use a saved answer, or
+- put a small function on a server of your own that holds the key and asks the other service, and have the app call that, with `overrides`.
+
+Don't use a public CORS proxy: whoever runs it sees every key and every answer.
+
+**What visitors do is real.** Anyone who opens the demo can read what is in it and send what the app sends, also without the demo. Take keys and tokens out first. The build lists what looks like one, but can't find them all.
+
+For maps, `"live": ["tile.openstreetmap.org"]` shows OpenStreetMap's tiles. Read its [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) before you publish: it isn't meant for busy sites.
 
 ## Commands
 
@@ -219,8 +251,10 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 
 - There is no vibration, and no widgets, notifications or work in the background.
 - Browsers don't play sound or video with sound before the visitor touches the page. What the app starts earlier begins at the first touch.
-- A `WKWebView` shows web pages that are part of the app. Pages from the internet stay empty, and `takeSnapshot` fails.
-- There are no live backends yet. Requests get a saved answer or fail.
+- A `WKWebView` shows web pages that are part of the app. Pages from the internet stay empty unless they have a saved answer, or their host is under `live` and the site allows being shown in a frame. `takeSnapshot` fails.
+- In the app's own web pages there is no WebRTC, and no shared or service workers from files. `window.open` only opens other sites.
+- A web page of the app with a security policy of its own has to allow `blob:` for its workers (`worker-src blob:`).
+- With live servers, a WebSocket sends no headers such as `Authorization`, uploads show no progress, and the app isn't asked about redirects or certificates. `Data(contentsOf:)` with a web address stops the page until the answer is there. Raw sockets (`NWConnection`) don't work.
 - Text is read aloud with the voices of the visitor's browser. Without any, the app hears that it was spoken, but there is no sound.
 - An app can write a video, but without sound, and only in browsers that can encode one (WebCodecs, which needs `https`). Reading single frames through `AVAssetReader` and cutting a video fail, with the errors iOS has for them.
 - Printing isn't available, and an app can't turn the screen.
@@ -252,7 +286,7 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 - Swift packages work, both local ones and those from the web, with C code and macros in them. The build uses the versions in the project's `Package.resolved`. Without that file it chooses versions as Xcode would, and the report says so. What it can't use is code in Objective-C and finished binaries, which some packages are made of. It then stops and says which package it is, and where the app uses it. Code that an app keeps behind `#if canImport` for such a package is left out instead, and the report says so.
 - Firebase's core, analytics, crash reports, messaging and remote config are simulated: nothing is sent, and remote config has the app's default values. Its other parts, such as sign-in and Firestore, can't be built.
 - SwiftUI's views have no UIKit views behind them here. A package that looks for those, such as SwiftUI Introspect, builds but finds none, so what the app does with them doesn't happen.
-- For a few packages swiftui-web has its own version, such as SDWebImage. MapLibre is one of them, but its maps stay empty, because the demo's page doesn't load anything from other sites.
+- For a few packages swiftui-web has its own version, such as SDWebImage. MapLibre is one of them, but its maps stay empty, because it needs a script from another site, and the demo never loads one.
 - Frameworks and libraries that are targets of the Xcode project don't work yet: move their code into a local package. CocoaPods aren't supported.
 - Storyboards and xib files work, in the app and in its packages: outlets, actions, constraints, table and collection cells, navigation and tab controllers, and segues. A missing storyboard or identifier stops the demo, as on an iPhone. A class, outlet or action that isn't in the code prints a line in the browser's console, and the demo goes on.
 - Storyboards for the Mac, the Watch or Apple TV, launch screens, and files in the format of Xcode 4 aren't read. `REPORT.md` says what was left out, and names each class, outlet or action that can't be used.

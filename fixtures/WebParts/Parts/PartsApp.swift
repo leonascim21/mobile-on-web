@@ -11,6 +11,7 @@ struct PartsApp: App {
             TabView(selection: $tab) {
                 Tab(value: "room") { RoomScreen() } label: { Label { Text("Room") } icon: { Image(uiImage: ring(.alwaysTemplate)) } }
                 Tab(value: "note") { NoteScreen() } label: { Label { Text("Note") } icon: { Image(uiImage: ring(.alwaysOriginal)) } }
+                Tab("Live", systemImage: "network", value: "live") { if let server = UserDefaults.standard.string(forKey: "server") { LiveScreen(server: server) } }
             }
             .onAppear(perform: readFiles)
             .onChange(of: phase, initial: true) { print("phase", phase) }

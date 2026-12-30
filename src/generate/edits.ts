@@ -156,6 +156,8 @@ final class _WatchedRows: NSMutableArray, @unchecked Sendable {
         sublabel.numberOfLines = super.numberOfLines
         sublabel.contentMode = super.contentMode` },
   ],
+  // Its own engine needs a raw connection. The other one uses URLSession, which has WebSockets here.
+  starscream: [{ file: 'WebSocket.swift', from: /(tvOS 13\.0, \*\)), !useCustomEngine \{/, to: '$1 {' }],
   // This stops everything until something has happened, and in a browser nothing happens until it goes on.
   promisekit: [
     { file: 'hang.swift', from: /var context = CFRunLoopSourceContext\(\)[^]*?CFRunLoopRemoveSource\([^)]*\)/, to: '_ = runLoopMode\n        fatalError("A browser can’t wait for a promise with hang()")' },

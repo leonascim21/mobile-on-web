@@ -34,7 +34,7 @@ const project = ({ target = '', settings = '', group = '', objects = '', targets
   }; rootObject = P; }`)
   write('App/Main.swift', 'import SwiftUI\n')
 }
-const config = (overrides: Record<string, string | null> = {}) => ({ arguments: [], overrides: new Map(Object.entries(overrides)), requests: [] })
+const config = (overrides: Record<string, string | null> = {}) => ({ arguments: [], overrides: new Map(Object.entries(overrides)), requests: [], live: [] })
 
 /** Stands in for the compiler: answers with a package's dump.json, and the folder's real path as SwiftPM does. */
 const swift = () => {
