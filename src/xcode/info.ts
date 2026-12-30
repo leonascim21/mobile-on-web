@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { run } from '../run.ts'
 import type { AppTarget } from './project.ts'
@@ -8,9 +9,9 @@ export type Json = string | number | boolean | Json[] | { [key: string]: Json }
 /** What only iOS itself reads: how to start and turn the app. */
 const forSystem = /^UI(?:Launch|SupportedInterfaceOrientations|RequiredDeviceCapabilities)/
 
-/** Prints a property list of any kind as JSON, without the dates and data in it, which JSON doesn't have. */
+/** Prints property lists of any kind as JSON, without the dates and data in them, which JSON doesn't have. */
 const reader = `
-import json, math, plistlib, sys
+import base64, json, math, plistlib, sys
 def plain(value):
     if isinstance(value, dict):
         return {key: one for key, one in zip(value, map(plain, value.values())) if one is not None}
@@ -19,9 +20,19 @@ def plain(value):
     if isinstance(value, float):
         return value if math.isfinite(value) else None
     return value if isinstance(value, (str, int)) else None
-with open(sys.argv[1], 'rb') as file:
-    print(json.dumps(plain(plistlib.load(file))))
+def read(text):
+    try:
+        return {'value': plain(plistlib.loads(base64.b64decode(text)))}
+    except Exception:
+        return {'error': 'it isn’t a property list that can be read'}
+print(json.dumps([read(text) for text in json.load(sys.stdin)]))
 `
+
+/** Reads property lists, all at once because each start of Python takes time. One that can't be read has an `error`. */
+export async function readPlists(files: Uint8Array[]): Promise<{ value?: Json, error?: string }[]> {
+  if (!files.length) return []
+  return JSON.parse(await run('python3', ['-I', '-c', reader], { input: JSON.stringify(files.map(bytes => Buffer.from(bytes).toString('base64'))) }))
+}
 
 /** What an app finds in its Info.plist: the file the project names, and what Xcode adds from the build settings. */
 export async function infoFor(base: string, target: AppTarget): Promise<{ info: Record<string, Json>, problem?: string }> {
@@ -37,7 +48,9 @@ export async function infoFor(base: string, target: AppTarget): Promise<{ info: 
   let info: Record<string, Json> = {}, problem: string | undefined
   if (infoFile) {
     try {
-      info = fill(JSON.parse(await run('python3', ['-I', '-c', reader, join(base, infoFile)]))) as Record<string, Json>
+      const [read] = await readPlists([readFileSync(join(base, infoFile))])
+      if (read!.error) throw new Error(read!.error)
+      info = fill(read!.value!) as Record<string, Json>
     } catch {
       problem = `\`${infoFile}\` couldn’t be read, so the app doesn’t find its own values from it.`
     }

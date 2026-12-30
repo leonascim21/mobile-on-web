@@ -39,6 +39,22 @@ test('stops at an API with no browser version, says where, and leaves the last d
   expect(existsSync(join(folder, 'Todo-web/site/app/Todo.wasm'))).toBe(true)
 }, 1_000_000)
 
+test('an app and its package are in the language of the address', async () => {
+  rmSync(join(app, 'Todo/Extra.swift'), { force: true })
+  const { out, check } = await build(app, { fast: true })
+  expect(check).toEqual({ state: 'ready', errors: [], warnings: [] })
+  const { url, server } = await serve(join(out, 'site'), 0)
+  const wanted = {
+    en: ['app | Add | 2 to-dos left | 1 to-do left | Tap a to-do to check it off.', 'kit | Add to the list | 3 things to do | leftToRight'],
+    de: ['app | Hinzufügen | Noch 2 Aufgaben | Noch 1 Aufgabe | Tippe auf eine Aufgabe, um sie abzuhaken.', 'kit | Zur Liste hinzufügen | 3 Sachen zu tun | leftToRight'],
+    // The package isn't in Arabic, so it stays in its own language.
+    ar: ['app | إضافة | بقيت مهمتان | بقيت مهمة واحدة | المس مهمة لإنهائها', 'kit | Add to the list | 3 things to do | rightToLeft'],
+  }
+  for (const [language, lines] of Object.entries(wanted)) expect(await printed(`${url}app.html?lang=${language}`, lines[1]!), language).toEqual(expect.arrayContaining(lines))
+  expect(await printed(`${url}app.html?args=-AppleLanguages%20(de)&lang=ar`, wanted.de[1]!)).toEqual(expect.arrayContaining(wanted.de))
+  server.close()
+}, 1_000_000)
+
 /** Opens a page until the last of the lines is in its console, and gives what an app printed there. */
 async function printed(url: string, last: string): Promise<string[]> {
   const chrome = spawn(findChrome()!, ['--headless=new', '--enable-logging=stderr', `--user-data-dir=${mkdtempSync(join(folder, 'chrome-'))}`,

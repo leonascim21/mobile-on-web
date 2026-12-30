@@ -26,6 +26,9 @@ export interface Outcome {
   packages?: (Pin & { folder: string })[]
   /** Whether their versions were chosen here, because the project doesn't say. */
   chosen?: boolean
+  /** The languages the app has, and the one it is made in. */
+  languages?: string[]
+  development?: string
   check?: Check
   /** Why there is no check, if it isn't for want of a Chrome. */
   unchecked?: string
@@ -39,7 +42,7 @@ export const count = (files: number) => `${files} Swift file${files === 1 ? '' :
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`
 
 /** What a build did, for the person who made it. The same build gives the same report. */
-export function reportFor({ name, report, config, simulated, cut = [], lost, bytes, wasm, fast, packages = [], chosen, check, unchecked }: Outcome): string {
+export function reportFor({ name, report, config, simulated, cut = [], lost, bytes, wasm, fast, packages = [], chosen, languages = [], development, check, unchecked }: Outcome): string {
   const list = (items: string[]) => items.map(item => `- ${item}`)
   const compressed = brotliCompressSync(wasm, { params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_LGWIN]: 24 } }).length
   const lines = [
@@ -73,13 +76,15 @@ export function reportFor({ name, report, config, simulated, cut = [], lost, byt
     `${config.requests.length ? 'All other' : 'All'} network requests fail, as if there were no connection.`,
     // Why a storyboard or xib isn't there is among what is lost.
     ...report.notCompiled.filter(file => !isInterface(file)).map(whatIsMissing),
-    ...report.target.resources.some(file => /\.(?:lproj|strings|stringsdict|xcstrings)$/.test(file)) ? ['Texts in string files aren’t read yet. The demo shows a text’s key, or the default text that the code has for it.'] : [],
     ...cut.map(place => `A number in \`${place}\` doesn’t fit in a browser’s \`Int\` and is a smaller one. \`Int64\` holds it.`),
     ...lost,
     'Icons are similar ones from Lucide. Text has a font close to Apple’s where the visitor’s browser can’t use Apple’s own.',
     'Vibration, widgets, notifications and work in the background don’t happen.',
   ]))
   if (config.arguments.length) lines.push('', `It starts with \`${config.arguments.join(' ')}\`. Add \`?args=…\` to the address to start another way.`)
+  if (languages.length > 1) {
+    lines.push('', `The app is in ${languages.join(', ')}. The demo shows ${config.language ? `${config.language}, as mobile-on-web.json says` : `the one the visitor’s browser prefers, or else ${development}`}. Add \`?lang=${languages.find(one => one !== (config.language ?? development))}\` to the address to see another one.`)
+  }
   if (report.secrets.length) {
     lines.push('', '## Check before you publish', '', 'Anyone who opens the demo can read what is compiled into it. These look like secrets:', '',
       ...list(report.secrets.map(one => `\`${one.file}:${one.line}\` (${one.what})`)))

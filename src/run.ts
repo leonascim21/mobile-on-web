@@ -7,6 +7,8 @@ export interface RunOptions {
   onLine?: (line: string) => void
   /** Show the output as it is, for tools with a progress bar of their own. */
   show?: boolean
+  /** What the program reads from its standard input. */
+  input?: string
 }
 
 export class CommandError extends Error {
@@ -25,11 +27,13 @@ const ofRepository = ['GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT
   'GIT_OBJECT_DIRECTORY', 'GIT_PREFIX', 'GIT_QUARANTINE_PATH', 'GIT_REPLACE_REF_BASE', 'GIT_SHALLOW_FILE', 'GIT_WORK_TREE']
 
 /** Runs a program and returns what it printed. Fails with the end of that when the program does. */
-export function run(command: string, args: string[], { cwd, env, onLine, show }: RunOptions = {}): Promise<string> {
+export function run(command: string, args: string[], { cwd, env, onLine, show, input }: RunOptions = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
-      cwd, env: { ...process.env, ...Object.fromEntries(ofRepository.map(name => [name, undefined])), ...env }, stdio: ['ignore', show ? 'inherit' : 'pipe', show ? 'inherit' : 'pipe'],
+      cwd, env: { ...process.env, ...Object.fromEntries(ofRepository.map(name => [name, undefined])), ...env }, stdio: [input === undefined ? 'ignore' : 'pipe', show ? 'inherit' : 'pipe', show ? 'inherit' : 'pipe'],
     })
+    // One that stops early says why itself.
+    child.stdin?.on('error', () => {}).end(input)
     let output = '', rest = ''
     const read = (chunk: string) => {
       output += chunk

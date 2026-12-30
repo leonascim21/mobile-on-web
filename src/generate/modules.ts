@@ -13,6 +13,7 @@ import { withOverridesInClasses } from './extensions.ts'
 import { type InterfaceFile, withInterface } from './interface.ts'
 import { asOnPhone, asOnWeb } from './source.ts'
 import { withOptionalRequirements } from './optional.ts'
+import { bringTexts } from './texts.ts'
 import { cPartsOf, missingLibrary, sqliteFor } from './c.ts'
 import { applies, type Module, settingsFromPackage, settingsFromXcode } from './package.ts'
 import type { Wanted } from './web.ts'
@@ -281,6 +282,9 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
     if (module.platform === 'web') module.files.set('MobileOnWeb/C.swift', '@_exported import WASILibc\n')
     bringMore(module)
     bringConversions(module)
+    const catalogs = target.settings.STRING_CATALOG_GENERATE_SYMBOLS === 'NO' ? [] : module.isApp ? target.resources.filter(path => path.endsWith('.xcstrings')).map(path => ({ path, bytes: readFileSync(join(base, path)) }))
+      : [...module.files].filter(([path]) => path.endsWith('.xcstrings')).map(([path, content]) => ({ path, bytes: Buffer.from(content as Uint8Array) }))
+    bringTexts(module, catalogs)
   }
   withEmptyLayers(inPage.map(module => module.files))
   return [...standIns.values(), ...all]

@@ -261,9 +261,10 @@ async function decode(url, { rate, channels, frames, skip = 0 }) {
  * because an app reads those in one go.
  */
 export async function installSound(sounds, folder, makeContext = sampleRate => new AudioContext({ sampleRate })) {
-  const nameOf = url => decodeURIComponent(new URL(url, document.baseURI).pathname.split('/').pop())
+  // With the folder of its language, if it is in one.
+  const nameOf = url => /(?:[^/]*\.lproj\/)?[^/]*$/.exec(decodeURIComponent(new URL(url, document.baseURI).pathname))[0]
   const ready = new Map()
-  const load = name => decode(folder + encodeURIComponent(name), sounds[name])
+  const load = name => decode(folder + name.split('/').map(encodeURIComponent).join('/'), sounds[name])
   window.mobileOnWebSound = {
     about: url => sounds[nameOf(url)],
     samples: url => ready.get(nameOf(url)) ?? null,

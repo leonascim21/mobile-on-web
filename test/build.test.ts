@@ -78,6 +78,39 @@ test('copies what links point to, and leaves the originals alone', async () => {
   expect(readFileSync(join(assets, 'manifest.js'), 'utf8')).toContain('"files":["Page/chime.caf","Page/more/pcm.caf","Page/room.html"')
 })
 
+test('keeps the languages of an app apart, and starts in the one it is told to', async () => {
+  const sound = readFileSync(join(root, 'fixtures/sounds/pcm.caf'))
+  write('App/Parts/de.lproj/Localizable.strings', '"hello" = "Hallo";')
+  write('App/Parts/de.lproj/InfoPlist.strings', '"CFBundleDisplayName" = "Teile & mehr";')
+  write('App/Parts/de.lproj/welcome.txt', 'Willkommen')
+  write('App/Parts/de.lproj/chime.caf', sound)
+  write('App/Parts/en.lproj/Localizable.strings', '"hello" = "Hello";')
+  write('App/Parts/Bad.strings', '"hello"')
+  write('App/Parts/More.xcstrings', JSON.stringify({ sourceLanguage: 'en', strings: { bye: { localizations: { 'pt-BR': { stringUnit: { state: 'translated', value: 'Tchau' } } } } } }))
+  const { out } = await build(app), assets = join(out, 'site/app/assets')
+  const read = (path: string) => readFileSync(join(out, path), 'utf8')
+  const manifest = JSON.parse(/^Object\.assign\(window\.__swiftuiwebAssets, (.*)\)$/m.exec(read('site/app/assets/manifest.js'))![1]!)
+  expect(manifest).toMatchObject({ localizations: ['de', 'en', 'pt-BR'], sourceLanguage: 'en', texts: { development: 'en', bundles: { '': ['de', 'en', 'pt-BR'] }, developments: {} } })
+  expect(manifest.files).toEqual(['Page/room.html', 'Page/room.js', 'de.lproj/InfoPlist.strings', 'de.lproj/Localizable.strings', 'de.lproj/chime.caf', 'de.lproj/welcome.txt',
+    'en.lproj/Localizable.strings', 'en.lproj/welcome.txt', 'pt-BR.lproj/More.strings', 'quotes.json'])
+  expect(Object.keys(manifest.texts.files)).toEqual(['de', 'en', 'pt-BR'])
+  const texts = (language: string) => JSON.parse(readFileSync(join(assets, manifest.texts.files[language]), 'utf8'))['']
+  expect([texts('de').Localizable, texts('en'), texts('pt-BR')]).toEqual([{ hello: 'Hallo' }, { Localizable: { hello: 'Hello' }, More: {} }, { More: { bye: 'Tchau' } }])
+  expect(readFileSync(join(assets, 'de.lproj/chime.caf')).subarray(0, 4).toString()).toBe('fLaC')
+  expect(read('site/app.html')).toContain('"de.lproj/chime.caf":{"rate"')
+  const report = read('REPORT.md')
+  expect(report).toContain('- The texts of `Parts/Bad.strings` are missing: line 1 has no ; after a text.\n')
+  expect(report).toContain('The app is in de, en, pt-BR. The demo shows the one the visitor’s browser prefers, or else en. Add `?lang=de` to the address to see another one.')
+
+  write('App/mobile-on-web.json', JSON.stringify({ language: 'DE' }))
+  await build(app)
+  expect(read('site/app.html')).toContain('"language":"de"')
+  expect(read('site/app.html')).toContain('<title>Teile &amp; mehr</title>')
+  expect(read('REPORT.md')).toContain('The demo shows de, as mobile-on-web.json says. Add `?lang=en`')
+  write('App/mobile-on-web.json', JSON.stringify({ language: 'fr' }))
+  await expect(build(app)).rejects.toThrow('The app isn’t in fr, which mobile-on-web.json has as its "language". It is in: de, en, pt-BR')
+})
+
 test('a Chrome that doesn’t start costs the picture, not the demo', async () => {
   for (const [path, why] of [['/bin/false', 'Chrome didn’t start:'], [join(folder, 'no-chrome'), 'ENOENT']]) {
     vi.stubEnv('CHROME_PATH', path)

@@ -190,6 +190,17 @@ test('has the app’s own property lists and texts, and names a data model in a 
   expect(report.target.infoFile).toBe('App/Config/App-Info.plist')
 })
 
+test('has every language of a file that Xcode lists as one', () => {
+  for (const file of ['App/de.lproj/Localizable.strings', 'App/en.lproj/Localizable.strings', 'App/fr.lproj/Localizable.strings', 'App/mul.lproj/Main.xcstrings']) write(file)
+  project({
+    target: 'buildPhases = (B);', group: 'V',
+    objects: `B = {isa = PBXResourcesBuildPhase; files = (BV); }; BV = {isa = PBXBuildFile; fileRef = V; }; V = {isa = PBXVariantGroup; name = Localizable.strings; children = (D, E, M); path = App; sourceTree = "<group>"; };
+      D = {isa = PBXFileReference; name = de; path = de.lproj/Localizable.strings; sourceTree = "<group>"; }; E = {isa = PBXFileReference; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+      M = {isa = PBXFileReference; name = mul; path = mul.lproj/Main.xcstrings; sourceTree = "<group>"; };`,
+  })
+  expect(inspect(folder).target.resources.filter(path => /strings$/.test(path))).toEqual(expect.arrayContaining(['App/de.lproj/Localizable.strings', 'App/en.lproj/Localizable.strings', 'App/mul.lproj/Main.xcstrings']))
+})
+
 test('fills in settings that name others', async () => {
   const settings = { A: '$(B)/${C}', B: '1', C: '$(D_$(B))', D_1: 'x', LOOP: '$(LOOP)', NAME: 'My App.2' }
   expect(expand('$(A) $(GONE) $(LOOP) $(NAME:c99extidentifier) $(NAME:rfc1034identifier) $(NAME:other) https:/$()/a', settings))

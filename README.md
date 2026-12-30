@@ -71,7 +71,19 @@ The app sees them as it would on a phone: in `CommandLine.arguments`, and `-key 
 if UserDefaults.standard.string(forKey: "screen") == "settings" { /* open settings */ }
 ```
 
-`?args=` replaces the `arguments` from `mobile-on-web.json`. It is split at spaces, so a value that has a space in it can only go in the file.
+`?args=` replaces the `arguments` from `mobile-on-web.json`. It is split at spaces, except inside `( )`, so any other value that has a space in it can only go in the file.
+
+## Show another language
+
+A demo shows your app's own texts: string catalogs, `.strings` and `.stringsdict` files, and those of your Swift packages. It opens in the language the visitor's browser prefers, if the app has it, or else in the app's own. To choose one, add `?lang=` to the address, or set `language` in `mobile-on-web.json`. The address wins.
+
+```
+https://example.com/site/?lang=de
+```
+
+`REPORT.md` lists the languages of the app. A language the app has saved itself (`AppleLanguages`), or the launch argument `-AppleLanguages (de)`, wins over both.
+
+In Arabic, Hebrew and other right-to-left languages the screens are mirrored, in SwiftUI and in UIKit.
 
 ## Settings: `mobile-on-web.json`
 
@@ -97,6 +109,7 @@ This file is optional. Put it in the project folder, or anywhere else and pass i
 | `name` | The name on the page and the loading screen | The app's display name in Xcode's build settings, or else the target's name |
 | `target` | The app to build, if the project has more than one. `--target` wins over it | The only app |
 | `arguments` | Launch arguments, as a list | None |
+| `language` | The language the demo starts in, such as `de`. It has to be one of the app's | The one the visitor's browser prefers, or else the app's own |
 | `overrides` | App files to replace or leave out | None |
 | `requests` | Saved answers for network requests | None |
 
@@ -189,7 +202,9 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 
 **What a demo looks like**
 
-- Translations aren't read yet. A text shows its key, or the default text that the code has for it. In most string catalogs the key is the English text.
+- A text that isn't translated shows its default text or its key, as on an iPhone. Words and dates that come from the system, such as Edit, Done and Cancel, stay in English.
+- In a right-to-left language, the cursor in a text field can be in the wrong place, and the `contentOffset` of a UIKit collection that scrolls sideways counts from the left.
+- Code that a tool such as SwiftGen or R.swift writes during the build is missing if it isn't in the project folder. The names Xcode 26 makes for string catalogs are there.
 - Icons come from [Lucide](https://lucide.dev) and are similar to SF Symbols, not the same. Apple's fonts can't be shipped either, and Apple's font files in a project are left out. Where the visitor's browser can't use Apple's own, text has a similar font: [Inter](https://rsms.me/inter/), or [Open Runde](https://github.com/lauridskern/open-runde) for the rounded design. Its letters are about as wide as on an iPhone, but a line can still break at another word.
 - These two fonts only have Latin letters. Other alphabets use a font of the visitor's device. The rounded one has four weights, from regular to bold, so lighter or heavier text gets the nearest.
 - PDF images in asset catalogs only work when you build on macOS. On Linux they are left out, and `REPORT.md` names them. PNG, JPEG and SVG work on both.

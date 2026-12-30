@@ -22,7 +22,8 @@ import { available, simulated } from './runtime.ts'
 import { isSetUp } from './setup.ts'
 import { readSound, type Sound, soundKinds } from './sound/files.ts'
 import { blank, importedModule } from './swift.ts'
-import { infoFor } from './xcode/info.ts'
+import { isText, isTextBundle, nameIn, pageTexts, renameLanguages, sameLanguage, type TextBundle, textsOf, writeTexts } from './texts.ts'
+import { infoFor, type Json } from './xcode/info.ts'
 import { findResolved, readPins } from './xcode/pins.ts'
 
 export interface BuildOptions {
@@ -179,7 +180,9 @@ async function compile(folder: string, product: string, fast: boolean): Promise<
 /** Makes sure a browser can play the app's sounds, and writes down how long they are. */
 function addSounds(folder: string) {
   const sounds: Record<string, Sound> = {}, silent: string[] = []
-  for (const name of readdirSync(folder).sort()) {
+  // Those of one language are in its folder.
+  const names = readdirSync(folder).flatMap(name => (extname(name) === '.lproj' ? readdirSync(join(folder, name)).map(one => `${name}/${one}`) : [name]))
+  for (const name of names.sort()) {
     if (!soundKinds.has(extname(name).toLowerCase())) continue
     try {
       const { sound, converted } = readSound(readFileSync(join(folder, name)))
@@ -207,9 +210,7 @@ export function leftOut(output: string): string[] {
  * writing to a link would change the original. Without a filter Node keeps the links that are inside a folder, and it won't
  * copy a link over a file with the same name.
  */
-const copy = (from: string, to: string) => cpSync(realpathSync(from), to, { recursive: true, dereference: true, filter: path => existsSync(path) })
-
-const isText = /\.(?:xcstrings|strings|stringsdict)$/
+const copy = (from: string, to: string, leftOut?: RegExp) => cpSync(realpathSync(from), to, { recursive: true, dereference: true, filter: path => existsSync(path) && !leftOut?.test(path) })
 
 /** The pictures, colors and data of packages that the demo shows another one for, because all of its catalogs become one. */
 export function takenNames(staged: string, modules: Pick<Source, 'name' | 'from'>[]): string[] {
@@ -240,24 +241,24 @@ const isNamespace = (folder: string) => {
 const contentOf = (folder: string) => readdirSync(folder).sort().map(name => `${name}\0${statSync(join(folder, name)).isFile() ? readFileSync(join(folder, name), 'base64') : ''}\0`).join('')
 
 /** Puts pictures, colors, fonts, texts and loose files where the browser frameworks look for them. */
-async function addResources(report: Report, modules: Source[], work: string, out: string, fast: boolean) {
+async function addResources(report: Report, modules: Source[], work: string, out: string, fast: boolean, info: Record<string, Json>, texts: TextBundle[]) {
   const { frameworks } = home()
   const staged = join(work, 'resources')
   rmSync(staged, { recursive: true, force: true })
   mkdirSync(staged, { recursive: true })
   mkdirSync(out, { recursive: true })
-  const byTool = new Set(['.xcassets', '.ttf', '.otf', '.ttc', '.xcstrings', '.strings', '.stringsdict', '.lproj'])
+  const byTool = new Set(['.xcassets', '.ttf', '.otf', '.ttc', '.lproj'])
   for (const path of report.target.resources) {
-    const from = join(report.base, path)
+    // Those that are read are written again.
+    if (isText.test(path)) continue
+    const from = join(report.base, path), left = extname(path) === '.lproj' || isTextBundle(path) ? isText : undefined
     // Where two pictures have one name the last one counts, and the script goes by the name of the folder.
-    if (byTool.has(extname(path))) copy(from, join(staged, '3-app', path.replaceAll('../', '_up/')))
-    // Xcode puts loose files at the top of the app, whatever folder they were in.
-    if (!['.xcassets', '.xcstrings'].includes(extname(path))) copy(from, join(out, basename(path)))
+    if (byTool.has(extname(path))) copy(from, join(staged, '3-app', path.replaceAll('../', '_up/')), left)
+    // Xcode puts loose files at the top of the app, whatever folder they were in, or in their language's.
+    if (extname(path) !== '.xcassets') copy(from, join(out, extname(dirname(path)) === '.lproj' ? basename(dirname(path)) : '', basename(path)), left)
   }
   for (const module of modules) for (const name of module.files.keys()) {
-    const kind = /\.xcassets\//.test(name) ? module.from ? '1-web' : '2-own' : undefined
-    // The languages of a demo are those of the app, whatever a package from the web speaks.
-    if (kind || !module.from && isText.test(name)) cpSync(join(work, 'package/Sources', module.name, name), join(staged, kind ?? '4-texts', module.name, name))
+    if (/\.xcassets\//.test(name)) cpSync(join(work, 'package/Sources', module.name, name), join(staged, module.from ? '1-web' : '2-own', module.name, name))
   }
   const lost = takenNames(staged, modules)
   const products = join(work, 'package/.build/out/Products', `${fast ? 'Debug' : 'Release'}-webassembly-wasm32`)
@@ -267,11 +268,10 @@ async function addResources(report: Report, modules: Source[], work: string, out
     if (!existsSync(bundle)) continue
     cpSync(bundle, out, {
       recursive: true, filter: (from, to) => {
-        if (/\.(xcassets|xcstrings)$|\/(?:Info\.plist|PrivacyInfo\.xcprivacy)$/.test(from)) return false
+        if (/\.xcassets$|\/(?:Info\.plist|PrivacyInfo\.xcprivacy)$/.test(from) || isText.test(from)) return false
         if (statSync(from).isDirectory() || !existsSync(to)) return true
         // All files of a demo are in one place, and there the app's own come first.
-        // Texts in other languages aren't read yet, wherever they are.
-        if (!isText.test(from) && !readFileSync(from).equals(readFileSync(to))) lost.push(`\`${relative(bundle, from)}\` of ${name} is missing: there is another file with that name.`)
+        if (!readFileSync(from).equals(readFileSync(to))) lost.push(`\`${relative(bundle, from)}\` of ${name} is missing: there is another file with that name.`)
         return false
       },
     })
@@ -283,18 +283,19 @@ async function addResources(report: Report, modules: Source[], work: string, out
     mkdirSync(dirname(to), { recursive: true })
     writeFileSync(to, json)
   }
+  renameLanguages(out)
   lost.push(...leftOut(await run('python3', ['-I', join(frameworks, 'scripts/assets.py'), staged, '--js', join(out, 'manifest.js'), '--out', out])))
   cpSync(join(frameworks, 'Fixtures/Goldens/symbol/metrics-full.txt'), join(out, 'symbol-metrics.txt'))
   // Apple's licence doesn't allow publishing its fonts.
   await run('python3', ['-I', join(frameworks, 'scripts/check-fonts.py'), '--remove', out])
   const { sounds, silent } = addSounds(out)
-  const { info, problem } = await infoFor(report.base, report.target)
+  const written = writeTexts(out, texts)
   // A page can't look around in a folder, so the app gets a list.
   const files = readdirSync(out, { recursive: true, withFileTypes: true })
     .filter(entry => entry.isFile()).map(entry => relative(out, join(entry.parentPath, entry.name)).split(sep).join('/'))
-    .filter(name => !/\.xcassets\/|^(?:manifest\.js|symbol-metrics\.txt)$/.test(name)).sort()
-  appendFileSync(join(out, 'manifest.js'), `Object.assign(window.__swiftuiwebAssets, ${JSON.stringify({ files, info })})\n`)
-  return { sounds, lost: [...lost, ...silent, ...problem ? [problem] : []] }
+    .filter(name => !name.startsWith(`${pageTexts}/`) && !/\.xcassets\/|^(?:manifest\.js|symbol-metrics\.txt)$/.test(name)).sort()
+  appendFileSync(join(out, 'manifest.js'), `Object.assign(window.__swiftuiwebAssets, ${JSON.stringify({ files, info, localizations: written.bundles[''], sourceLanguage: written.development, texts: written })})\n`)
+  return { sounds, lost: [...lost, ...silent] }
 }
 
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
@@ -325,7 +326,7 @@ function writePage(site: string, name: string, product: string, config: Config, 
   })
   for (const file of ['demo.js', 'sound.js', 'fonts.js']) writeFileSync(join(app, file), readFileSync(new URL(file, shell)))
   cpSync(new URL('fonts', shell), join(app, 'fonts'), { recursive: true })
-  const setup = JSON.stringify({ launch: config.arguments, requests, sounds, rounded }).replaceAll('<', '\\u003c')
+  const setup = JSON.stringify({ launch: config.arguments, requests, sounds, rounded, language: config.language }).replaceAll('<', '\\u003c')
   const values: Record<string, string> = {
     name: escape(name), wasm: `${product}.wasm`, bytes: String(wasm.length), setup,
     version: versionOf(app),
@@ -429,6 +430,13 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
   const { target } = report, packages = packagesIn(modules)
   console.log(`Building ${target.name} (${count(report.swiftFiles.length)}${packages.length ? `, and ${packages.length} package${packages.length > 1 ? 's' : ''} from the web` : ''}). The first build of an app takes a while.`)
   const product = modules.find(module => module.isApp)!.name
+  const { info, problem } = await infoFor(report.base, target)
+  const { bundles: texts, problems } = await textsOf(report.base, target, modules, info), { languages, development } = texts[0]!
+  if (config.language) {
+    const language = languages.find(one => sameLanguage(one, config.language!))
+    if (!language) throw new Error(`The app isn’t in ${config.language}, which mobile-on-web.json has as its "language". It is in: ${languages.join(', ')}`)
+    config = { ...config, language }
+  }
   writePackage(pack, modules)
   const compiled = await compile(pack, product, fast)
 
@@ -443,8 +451,8 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
   const local = code.replace(/'https:\/\/cdn\.jsdelivr\.net\/npm\/@bjorn3\/browser_wasi_shim@[^']+'/, "'../wasi/index.js'")
   if (local === code) throw new Error('The packaging plugin changed: it no longer loads browser_wasi_shim from where it did')
   writeFileSync(browser, local)
-  const { sounds, lost } = await addResources(report, modules, work, join(app, 'assets'), fast)
-  const name = config.name ?? (target.settings.INFOPLIST_KEY_CFBundleDisplayName?.match(/^[^$]+$/)?.[0] || target.name)
+  const { sounds, lost } = await addResources(report, modules, work, join(app, 'assets'), fast, info, texts)
+  const name = config.name ?? nameIn(texts[0]!, config.language) ?? (target.settings.INFOPLIST_KEY_CFBundleDisplayName?.match(/^[^$]+$/)?.[0] || target.name)
   const bytes = writePage(site, name, product, config, sounds, usesRounded(codeOf(modules)))
   writeFileSync(join(site, 'NOTICES.txt'), notices(home().frameworks, join(pack, '.build/checkouts'), dirname(wasi), packages))
   writeFileSync(join(next, 'embed.html'), readFileSync(new URL('embed.html', shell), 'utf8').replaceAll('{{name}}', () => escape(name)))
@@ -465,7 +473,8 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
     }
   }
   writeFileSync(join(next, 'REPORT.md'), reportFor({
-    name, report, config, bytes, packages, chosen, lost: [...notThere(gone), ...lost, ...modules.flatMap(module => module.lost ?? [])], cut: cutIn(pack), wasm: readFileSync(join(app, `${product}.wasm`)), fast, check,
+    name, report, config, bytes, packages, chosen, lost: [...notThere(gone), ...lost, ...problem ? [problem] : [], ...problems, ...modules.flatMap(module => module.lost ?? [])], cut: cutIn(pack), wasm: readFileSync(join(app, `${product}.wasm`)), fast, check,
+    languages, development,
     unchecked: unchecked?.split('\n')[0]!.replace(/:$/, ''),
     simulated: [...new Set([...modules.flatMap(module => module.imports).filter(one => simulated.has(one)), ...modules.filter(module => module.isPretended && module.name !== 'Firebase').map(module => module.name)])].sort(),
   }))

@@ -145,6 +145,17 @@ test('the app starts after its fonts are there', () => {
   expect(code.indexOf('await fonts()')).toBeLessThan(code.indexOf('await instantiate('))
 })
 
+test('a sound of one language is the one in its folder', async () => {
+  vi.stubGlobal('window', {})
+  vi.stubGlobal('addEventListener', () => {})
+  vi.stubGlobal('document', { baseURI: 'https://example.com/demo/app.html' })
+  const long = (channels: number) => ({ rate: 1, frames: 10, channels })
+  await installSound({ 'a b.caf': long(1), 'de.lproj/a b.caf': long(2) }, 'app/assets/')
+  const about = (url: string) => (window as any).mobileOnWebSound.about(url)
+  expect(['app/assets/a%20b.caf', 'app/assets/de.lproj/a%20b.caf?v=1', 'app/assets/fr.lproj/a%20b.caf'].map(about)).toEqual([long(1), long(2), undefined])
+  vi.unstubAllGlobals()
+})
+
 test('engines stop for good', async () => {
   vi.stubGlobal('window', {})
   vi.stubGlobal('addEventListener', () => {})

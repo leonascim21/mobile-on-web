@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { answerFor, argumentValues, demoFetch, demoSources, demoStorage, demoPlayback, install } from '../shell/demo.js'
+import { answerFor, argumentValues, demoFetch, demoSources, demoStorage, demoPlayback, install, languageFor } from '../shell/demo.js'
 import { readConfig } from '../src/config.ts'
 import { serve } from '../src/preview.ts'
 
@@ -22,6 +22,29 @@ function fakeStorage(): Storage {
 
 test('reads launch arguments as a phone does', () => {
   expect(argumentValues(['-screen', 'home', 'loose', '-flag', '-offset', '-3'])).toEqual({ screen: text('home'), offset: text('-3') })
+  expect(argumentValues(['-AppleLanguages', '(de, "en")', '-none', '()', '-open', '(a'])).toEqual({ AppleLanguages: { array: { _0: [text('de'), text('en')] } }, none: { array: { _0: [] } }, open: text('(a') })
+})
+
+test('takes the language from the address, if the app has it', () => {
+  const languages = ['de', 'en', 'pt_BR', 'zh-Hans']
+  expect(['de', 'DE', 'de-AT', 'pt-br', 'zh-Hans-CN', 'zh-TW', 'fr', '', '-'].map(one => languageFor(one, languages))).toEqual(['de', 'de', 'de', 'pt_BR', 'zh-Hans', undefined, undefined, undefined, undefined])
+  const chosen = (search: string, language?: string) => {
+    vi.stubGlobal('location', { search, pathname: '/app.html' })
+    vi.stubGlobal('document', { baseURI: 'https://example.com/' })
+    vi.stubGlobal('window', { __swiftuiwebAssets: { localizations: languages }, localStorage: fakeStorage(), fetch, addEventListener: () => {} })
+    for (const name of ['HTMLImageElement', 'HTMLMediaElement', 'HTMLIFrameElement']) vi.stubGlobal(name, class { get src() { return '' } set src(_) {} })
+    vi.stubGlobal('Audio', class {})
+    const { args } = install({ launch: ['-a', 'b'], requests: [], version: '1', language })
+    const { languages: found } = (window as any).__swiftuiwebAssets
+    vi.unstubAllGlobals()
+    return [found, args]
+  }
+  const usual = ['-a', 'b']
+  expect(chosen('?lang=de-CH')).toEqual([['de'], usual])
+  expect(chosen('?lang=de', 'en')).toEqual([['de'], usual])
+  expect(chosen('?lang=fr', 'en')).toEqual([['en'], usual])
+  expect(chosen('?lang=fr')).toEqual([undefined, usual])
+  expect(chosen('?args=-AppleLanguages%20(de,%20"en")%20-x%201')).toEqual([undefined, ['-AppleLanguages', '(de, "en")', '-x', '1']])
 })
 
 test('launch arguments win over saved settings without being saved', () => {
@@ -148,6 +171,8 @@ test('reads mobile-on-web.json and says what is wrong with it', () => {
   const config = reading({ overrides: { 'App/A.swift': 'a.json', 'B.swift': null }, requests: [{ url: 'https://x', file: 'a.json' }] })()
   expect(config.overrides).toEqual(new Map([['App/A.swift', join(folder, 'a.json')], ['B.swift', null]]))
   expect(config.requests).toEqual([{ url: 'https://x', method: 'GET', status: 200, file: join(folder, 'a.json') }])
+  expect(reading({ language: 'de' })().language).toBe('de')
+  expect(reading({ language: ['de'] })).toThrow('"language" should be text')
   expect(reading({ argument: [] })).toThrow('no setting called "argument"')
   expect(reading({ arguments: '-a b' })).toThrow('should be a list')
   expect(reading({ overrides: { 'A.swift': 'gone.swift' } })).toThrow('doesn’t exist')

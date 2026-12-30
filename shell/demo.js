@@ -3,13 +3,29 @@
 
 const defaults = 'swiftuiweb.defaults.standard'
 
+/** A value of an argument, as UserDefaults saves it: a text, or a list such as `(de, "en")`. */
+function savedValue(text) {
+  const inside = /^\((.*)\)$/s.exec(text)?.[1]
+  if (inside === undefined) return { string: { _0: text } }
+  return { array: { _0: [...inside.matchAll(/"([^"]*)"|([^\s,]+)/g)].map(([, quoted, bare]) => ({ string: { _0: quoted ?? bare } })) } }
+}
+
 /** `-key value` pairs, as UserDefaults reads them on a phone. */
 export function argumentValues(list) {
   const values = {}
   for (let i = 0; i < list.length - 1; i++) {
-    if (/^-[^-\d]/.test(list[i]) && !/^-[^-\d]/.test(list[i + 1])) values[list[i].slice(1)] = { string: { _0: list[++i] } }
+    if (/^-[^-\d]/.test(list[i]) && !/^-[^-\d]/.test(list[i + 1])) values[list[i].slice(1)] = savedValue(list[++i])
   }
   return values
+}
+
+/** The app's own name for a language that an address asks for: `de` for `de-AT`, if there is no other. Nothing for one that it isn't in. */
+export function languageFor(asked, languages) {
+  const plain = name => name.replaceAll('_', '-').toLowerCase()
+  for (let wanted = plain(asked); wanted; wanted = wanted.replace(/(?:^|-)[^-]*$/, '')) {
+    const found = languages.find(one => plain(one) === wanted)
+    if (found) return found
+  }
 }
 
 /**
@@ -138,10 +154,13 @@ export function demoPlayback(prototype, page) {
   }
 }
 
-/** Puts it all in place, and gives back the arguments and what silences the app. `?args=-screen%20home` in the address wins over the demo's own arguments. */
-export function install({ launch, requests, version }) {
-  const asked = new URLSearchParams(location.search).get('args')
-  const words = asked === null ? launch : asked.split(/\s+/).filter(Boolean)
+/** Puts it all in place, and gives back the arguments and what silences the app. `?args=-screen%20home` in the address wins over the demo's own arguments, and `?lang=de` over its language. */
+export function install({ launch, requests, version, language }) {
+  const query = new URLSearchParams(location.search), asked = query.get('args')
+  const words = asked === null ? launch : asked.match(/\([^)]*\)|\S+/g) ?? []
+  const assets = window.__swiftuiwebAssets, chosen = languageFor(query.get('lang') ?? '', assets?.localizations ?? []) ?? language
+  // Not a saved setting, which the app's own choice of language would then never win over.
+  if (chosen) assets.languages = [chosen]
   let real = null
   try { real = window.localStorage; real.getItem('') } catch { real = null }
   const storage = demoStorage(real, `${location.pathname.replace(/[^/]*$/, '')}:`, words)
