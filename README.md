@@ -226,6 +226,16 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 - Printing isn't available, and an app can't turn the screen.
 - Files that the C library opens (`fopen`, `open`) aren't the app's own. `FileManager`, `Data` and `FileHandle` are.
 
+**Core Data**
+
+- Data models work, in the app and in Swift packages, with the classes Xcode writes for them and with your own `@NSManaged` ones.
+- What the app saves stays in the visitor's browser and is there on the next visit. CloudKit doesn't sync.
+- A browser has room for about 5 MB, and pictures count. When it is full, the demo goes on, but what it saves from then on is gone after a reload. The console says so.
+- When you publish a new build with a changed model, the rows a visitor already has are adapted as in a lightweight migration. Where that isn't possible, the demo starts with an empty store and says so in the console. Mapping models and your own migration code aren't used.
+- There is no SQLite, so a filled `.sqlite` file that comes with the app can't be opened. To show a demo with something in it, let the app add sample data when its store is empty, for example behind a launch argument.
+- A fetched results controller can make sections from a property of the model, but not from one your class computes: then everything is in one section without a name.
+- The limits a model can set for a value, such as the smallest or biggest, aren't checked.
+
 **3D scenes**
 
 - SceneKit scenes are drawn with WebGL. Lighting is simpler than Apple's: shadows come from one light only, and lighting environments made from a picture are ignored.
@@ -247,7 +257,7 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 - Storyboards and xib files work, in the app and in its packages: outlets, actions, constraints, table and collection cells, navigation and tab controllers, and segues. A missing storyboard or identifier stops the demo, as on an iPhone. A class, outlet or action that isn't in the code prints a line in the browser's console, and the demo goes on.
 - Storyboards for the Mac, the Watch or Apple TV, launch screens, and files in the format of Xcode 4 aren't read. `REPORT.md` says what was left out, and names each class, outlet or action that can't be used.
 - In a storyboard, size class variations are chosen when a view loads and don't change when the page is resized. A custom class for a navigation bar, tab bar, toolbar or constraint is ignored. A view with no web version, such as `PDFView`, is empty.
-- Core Data models and Siri intent definitions aren't compiled, so what is in them is missing. `inspect` and `REPORT.md` name them.
+- Siri intent definitions and Core Data mapping models (`.xcmappingmodel`) aren't compiled, so what is in them is missing. `inspect` and `REPORT.md` name them.
 - The app is built with its Debug settings, and code for the simulator is included. It finds the values of its `Info.plist` as on a phone, except for dates, data and what only iOS itself needs, such as the launch screen and the orientations. The device it runs on says it is an iPhone 17 Pro with iOS 26.
 
 **Where it has been tested**

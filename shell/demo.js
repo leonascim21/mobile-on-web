@@ -34,13 +34,15 @@ export function languageFor(asked, languages) {
  * (some embedded pages) it lasts as long as the page.
  */
 export function demoStorage(real, prefix, launch) {
+  // What is kept here lasts as long as the page: everything where there is no storage, and what didn't fit any more.
   const memory = new Map()
   const values = argumentValues(launch)
-  const read = key => (real ? real.getItem(prefix + key) : memory.get(key) ?? null)
+  const read = key => memory.get(key) ?? (real ? real.getItem(prefix + key) : null)
   const parse = text => { try { return JSON.parse(text) ?? {} } catch { return {} } }
-  const keys = () => real
-    ? Array.from({ length: real.length }, (_, i) => real.key(i)).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length))
-    : [...memory.keys()]
+  const keys = () => [...new Set([
+    ...real ? Array.from({ length: real.length }, (_, i) => real.key(i)).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length)) : [],
+    ...memory.keys(),
+  ])]
   return {
     get length() { return keys().length },
     key: index => keys()[index] ?? null,
@@ -59,10 +61,22 @@ export function demoStorage(real, prefix, launch) {
         }
         text = JSON.stringify(next)
       }
-      if (real) real.setItem(prefix + key, String(text))
-      else memory.set(key, String(text))
+      if (real) {
+        try {
+          real.setItem(prefix + key, String(text))
+          memory.delete(key)
+          return
+        } catch (error) {
+          // An app often stops when it can't save. This way only the next visit misses something.
+          if (!memory.size) console.warn('[demo] This browser has no room for what the app saves. It is gone after a reload.', error)
+        }
+      }
+      memory.set(key, String(text))
     },
-    removeItem(key) { if (real) real.removeItem(prefix + key); else memory.delete(key) },
+    removeItem(key) {
+      memory.delete(key)
+      real?.removeItem(prefix + key)
+    },
     clear() { for (const key of keys()) this.removeItem(key) },
   }
 }

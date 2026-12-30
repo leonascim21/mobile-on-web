@@ -63,17 +63,17 @@ test('says which pictures and fonts are missing', () => {
 
 test('names what can’t be compiled, and builds without it when told to', () => {
   cpSync(fixture, folder, { recursive: true })
-  for (const file of ['Shaders.metal', 'Model.xcdatamodeld/contents', 'Base.lproj/Main.storyboard', 'Base.lproj/LaunchScreen.storyboard', 'Row.xib']) write(`Todo/${file}`)
+  for (const file of ['Shaders.metal', 'Old.xcmappingmodel/xcmapping.xml', 'Model.xcdatamodeld/contents', 'Base.lproj/Main.storyboard', 'Base.lproj/LaunchScreen.storyboard', 'Row.xib']) write(`Todo/${file}`)
   write('Todo/Good.xib', '<document targetRuntime="iOS.CocoaTouch"><objects/></document>')
   const report = inspect(folder), config = { arguments: [], overrides: new Map<string, string | null>(), requests: [] }
-  expect(report.notCompiled).toEqual(['Todo/Base.lproj/Main.storyboard', 'Todo/Model.xcdatamodeld', 'Todo/Row.xib'])
+  expect(report.notCompiled).toEqual(['Todo/Base.lproj/Main.storyboard', 'Todo/Old.xcmappingmodel', 'Todo/Row.xib'])
   expect(() => checkCode(report, config)).toThrow('Todo/Shaders.metal')
   expect(() => checkCode(report, { ...config, overrides: new Map([['Todo/Shaders.metal', 'other.swift']]) })).toThrow('Todo/Shaders.metal')
   expect(() => checkCode(report, { ...config, overrides: new Map([['./Todo/Shaders.metal', null]]) })).not.toThrow()
 
   const text = reportFor({ name: 'Todo', report, config, simulated: ['CoreBluetooth', 'MessageUI'], lost: ['`map` is missing: why.'], bytes: 1, wasm: new Uint8Array(1), fast: false })
   expect(text).toMatch(/^# Todo on the web\n/)
-  expect(text).toContain('- What is in `Todo/Model.xcdatamodeld` is missing')
+  expect(text).toContain('- What is in `Todo/Old.xcmappingmodel` is missing')
   // The build says why.
   expect(text).not.toContain('Row.xib')
   expect(text).toContain('- `map` is missing: why.')

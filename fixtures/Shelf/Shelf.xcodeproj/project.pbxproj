@@ -1,0 +1,30 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	objectVersion = 77;
+	objects = {
+		C00000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			buildConfigurationList = C00000000000000000000010;
+			mainGroup = C00000000000000000000002;
+			packageReferences = (C00000000000000000000020 /* XCLocalSwiftPackageReference "ShelfKit" */);
+			targets = (C00000000000000000000003 /* Shelf */);
+		};
+		C00000000000000000000002 = {isa = PBXGroup; children = (C00000000000000000000005, ); sourceTree = "<group>"; };
+		C00000000000000000000003 /* Shelf */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C00000000000000000000010;
+			buildPhases = ();
+			fileSystemSynchronizedGroups = (C00000000000000000000005 /* Shelf */);
+			name = Shelf;
+			packageProductDependencies = (C00000000000000000000021 /* ShelfKit */);
+			productType = "com.apple.product-type.application";
+		};
+		C00000000000000000000005 /* Shelf */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Shelf; sourceTree = "<group>"; };
+		C00000000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (C00000000000000000000011); };
+		C00000000000000000000011 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_BUNDLE_IDENTIFIER = com.example.shelf; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor; SWIFT_APPROACHABLE_CONCURRENCY = YES; }; name = Debug; };
+		C00000000000000000000020 = {isa = XCLocalSwiftPackageReference; relativePath = ShelfKit; };
+		C00000000000000000000021 = {isa = XCSwiftPackageProductDependency; productName = ShelfKit; };
+	};
+	rootObject = C00000000000000000000001 /* Project object */;
+}

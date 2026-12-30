@@ -35,7 +35,7 @@ const traits: Record<string, { pattern: RegExp, packages: string[] }> = {
   },
   DecimalFormatting: { pattern: /\bDecimal\b/, packages: ['Shadows', 'SwiftUIWeb'] },
   FoundationFormats: {
-    pattern: /\b(?:NSCountedSet|NSMutableArray|NSMutableSet|NSEnumerator|DateComponentsFormatter|ByteCountFormatter|MeasurementFormatter|MeasurementFormatUnitUsage|NSCalendar|ListFormatStyle|currencyCode|currencySymbol|NSKeyedArchiver|NSKeyedUnarchiver|NSKeyedArchiveRootObjectKey)\b|\.list\(type:|\.measurement\(width:|\.units\(allowed:|\.time\(pattern:|\bLocale\.(?:Language|LanguageCode|Region|Script)\b|containerURL\(forSecurityApplicationGroupIdentifier:/,
+    pattern: /\b(?:NSCountedSet|NSMutableArray|NSMutableSet|NSEnumerator|DateComponentsFormatter|ByteCountFormatter|MeasurementFormatter|MeasurementFormatUnitUsage|NSCalendar|ListFormatStyle|currencyCode|currencySymbol|NSKeyedArchiver|NSKeyedUnarchiver|NSKeyedArchiveRootObjectKey|\w*ValueTransformer(?:Name)?|NSSecureUnarchiveFromDataTransformer)\b|\.list\(type:|\.measurement\(width:|\.units\(allowed:|\.time\(pattern:|\bLocale\.(?:Language|LanguageCode|Region|Script)\b|containerURL\(forSecurityApplicationGroupIdentifier:/,
     packages: ['SwiftUIWeb', 'UIKitWeb'],
   },
   ImageWriting: { pattern: /\bk?CGImageDestination\w*/, packages: ['SwiftUIWeb'] },

@@ -250,12 +250,16 @@ async function addResources(report: Report, modules: Source[], work: string, out
   const byTool = new Set(['.xcassets', '.ttf', '.otf', '.ttc', '.lproj'])
   for (const path of report.target.resources) {
     // Those that are read are written again.
-    if (isText.test(path)) continue
+    if (isText.test(path) || /\.xcdatamodeld?$/.test(path)) continue
     const from = join(report.base, path), left = extname(path) === '.lproj' || isTextBundle(path) ? isText : undefined
     // Where two pictures have one name the last one counts, and the script goes by the name of the folder.
     if (byTool.has(extname(path))) copy(from, join(staged, '3-app', path.replaceAll('../', '_up/')), left)
     // Xcode puts loose files at the top of the app, whatever folder they were in, or in their language's.
     if (extname(path) !== '.xcassets') copy(from, join(out, extname(dirname(path)) === '.lproj' ? basename(dirname(path)) : '', basename(path)), left)
+  }
+  for (const { compiledModels = [] } of modules) for (const [name, text] of compiledModels) {
+    mkdirSync(dirname(join(out, name)), { recursive: true })
+    writeFileSync(join(out, name), text)
   }
   for (const module of modules) for (const name of module.files.keys()) {
     if (/\.xcassets\//.test(name)) cpSync(join(work, 'package/Sources', module.name, name), join(staged, module.from ? '1-web' : '2-own', module.name, name))

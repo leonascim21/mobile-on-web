@@ -68,6 +68,26 @@ test.each([['the browser’s storage', true], ['no storage', false]])('keeps dem
   expect([one.getItem('a'), two.length]).toEqual(['1', 0])
 })
 
+test('keeps what a full storage refuses until the page goes', () => {
+  const real = fakeStorage(), warn = vi.spyOn(console, 'warn').mockImplementation(() => {}), storage = demoStorage(real, '/a/:', [])
+  storage.setItem('a', '1')
+  const setItem = real.setItem
+  real.setItem = () => { throw new Error('full') }
+  storage.setItem('a', '2')
+  storage.setItem('b', '3')
+  expect([storage.getItem('a'), storage.getItem('b'), storage.length, real.getItem('/a/:a')]).toEqual(['2', '3', 2, '1'])
+  expect(warn).toHaveBeenCalledOnce()
+  storage.removeItem('b')
+  expect([storage.getItem('b'), storage.length]).toEqual([null, 1])
+  // Once there is room again it is kept as before.
+  real.setItem = setItem
+  storage.setItem('a', '4')
+  expect([storage.getItem('a'), real.getItem('/a/:a')]).toEqual(['4', '4'])
+  storage.clear()
+  expect([storage.getItem('a'), storage.length]).toEqual([null, 0])
+  warn.mockRestore()
+})
+
 test('answers requests from saved files and lets nothing else out', async () => {
   mkdirSync(join(folder, 'app'))
   writeFileSync(join(folder, 'app/items.json'), '[1]')

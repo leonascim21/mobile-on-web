@@ -7,13 +7,14 @@ import { available, shims, simulated } from '../runtime.ts'
 import { blank, importedModule } from '../swift.ts'
 import type { Pin } from '../xcode/pins.ts'
 import { moduleNameOf } from '../xcode/settings.ts'
-import { edited, withCellsThatCanBeMade, withEmptyLayers, withoutDescriptions, withoutTwins } from './edits.ts'
+import { edited, withCellsThatCanBeMade, withEmptyLayers, withObjectsOnMain, withoutDescriptions, withoutTwins } from './edits.ts'
 import { withDelegatesThatCanBeMade } from './delegates.ts'
 import { withOverridesInClasses } from './extensions.ts'
 import { type InterfaceFile, withInterface } from './interface.ts'
 import { asOnPhone, asOnWeb } from './source.ts'
 import { withOptionalRequirements } from './optional.ts'
 import { bringTexts } from './texts.ts'
+import { withDataModels } from './coredata.ts'
 import { cPartsOf, missingLibrary, sqliteFor } from './c.ts'
 import { applies, type Module, settingsFromPackage, settingsFromXcode } from './package.ts'
 import type { Wanted } from './web.ts'
@@ -30,6 +31,10 @@ export interface Source extends Module {
   lost?: string[]
   /** The app's storyboards and xibs as the page reads them, by their place among its files. A package has them in its own. */
   interfaces?: Map<string, string>
+  /** Its data models made in Xcode: where they are on this computer, by their place. */
+  dataModels?: Map<string, string>
+  /** What the site has in the place of the app's compiled data models. */
+  compiledModels?: Map<string, string>
 }
 
 /** Modules of packages that can't be built, and why. */
@@ -55,9 +60,9 @@ export const placeOf = (file: string, base: string) => relative(base, file).repl
 
 const isLfsNote = (file: string) => statSync(file).size < 1024 && readFileSync(file, 'latin1').startsWith('version https://git-lfs.github.com/spec/')
 
-/** Data models made in Xcode, which nothing here can compile, among these files. A folder of one counts once. */
+/** What Xcode compiles and nothing here can, among these files. A folder of one counts once. */
 export const notCompiled = (files: string[]): string[] =>
-  [...new Set(files.flatMap(file => /^.*?\.(?:xcdatamodeld?|intentdefinition)(?=\/|$)/.exec(file)?.[0] ?? []))]
+  [...new Set(files.flatMap(file => /^.*?\.(?:xcmappingmodel|momd?|intentdefinition)(?=\/|$)/.exec(file)?.[0] ?? []))]
 export const whatIsMissing = (file: string) => `What is in \`${file}\` is missing, because it can’t be compiled for a browser yet.`
 
 /** Where the files of a package from the web are in the generated one. Its places are also what "overrides" takes. */
@@ -142,6 +147,12 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
       lost.push(`\`${inPackage(file)}\` is missing: the package keeps it in Git LFS, which isn’t downloaded.`)
       return false
     })
+    const dataModels = new Map<string, string>()
+    for (const one of resources) one.files = one.files.filter(file => {
+      const model = /^.*?\.xcdatamodeld?(?=\/)/.exec(file)?.[0]
+      if (model) dataModels.set(inPackage(model), model)
+      return !model
+    })
     const kept = code.filter(file => !leftOut.has(inPackage(file)))
     const isSwift = code.some(file => extname(file) === '.swift') || !code.length && !headers.length
     const files = new Map<string, string | Uint8Array>()
@@ -171,7 +182,7 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
     for (const one of resources) for (const file of one.files) files.set(inPackage(file), readFileSync(file))
     const { dump } = owner
     const module: Source & { owner: Package } = {
-      ...shared, kind: isMacro ? 'macro' : c ? 'c' : 'swift', files, ...(c ? { c } : {}),
+      ...shared, kind: isMacro ? 'macro' : c ? 'c' : 'swift', files, ...(c ? { c } : {}), dataModels,
       resources: resources.filter(one => one.files.length).map(({ path, rule }) => `.${rule}(${JSON.stringify(inPackage(path))})`),
       defaultLocalization: dump.defaultLocalization ?? undefined,
       settings: c ? [] : settingsFromPackage(found.settings, Number.parseInt(dump.toolsVersion._version), dump.swiftLanguageVersions, owner.traits),
@@ -256,7 +267,9 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
       settings: [...settingsFromXcode(target.settings), ...[...otherNames].filter(([name]) => appUses.includes(name)).map(([name, other]) => `.unsafeFlags(["-module-alias", "${name}=${other}"])`), ...(appModule === appName ? [] : [`.unsafeFlags(["-module-alias", "${appName}=${appModule}"])`])],
     },
   ]
+  all.at(-1)!.dataModels = new Map(target.resources.filter(path => /\.xcdatamodeld?$/.test(path)).map(path => [placeOf(join(base, path), base), join(base, path)]))
   const own = new Set(all.map(module => module.name))
+  for (const module of all) withDataModels(module, own)
   const standIns = new Map<string, Source>()
   const addStandIn = (name: string) => {
     if (standIns.has(name) || own.has(name)) return
@@ -272,6 +285,7 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
   const inPage = all.filter(module => module.kind !== 'c' && module.kind !== 'macro' && module.platform !== 'computer')
   withOptionalRequirements(inPage.map(module => module.files))
   withCellsThatCanBeMade(inPage.map(module => module.files))
+  withObjectsOnMain(inPage.map(module => module.files), inPage.map(module => module.settings.includes('.defaultIsolation(MainActor.self)')))
   bringInterfaces(inPage, interfacesIn(base, target.resources), path => relative(root, join(base, path)))
   for (const module of inPage) {
     withDelegatesThatCanBeMade(module.files)

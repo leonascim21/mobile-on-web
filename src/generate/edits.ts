@@ -427,3 +427,33 @@ export function withCellsThatCanBeMade(sources: Map<string, string | Uint8Array>
     return [...changes, { file: one.file, at: one.at, length: 0, text: ` ${missing(one, maker, `has no ${maker.replace(/(?: \w+)?: [\w.?]+(?:, )?/g, ':')}`)};` }]
   })))
 }
+
+/**
+ * A class of Core Data's objects can be on the main actor on an iPhone, though what it overrides isn't: Objective-C
+ * doesn't say so, and Core Data only calls it there. Swift's own classes have to say it. `isOnMain` tells of each module
+ * whether that is where everything in it is unless told otherwise.
+ */
+export function withObjectsOnMain(sources: Map<string, string | Uint8Array>[], isOnMain: boolean[]): void {
+  const maker = fromClass.NSManagedObject!, names = argumentsAt(maker, maker.indexOf('(')).labels
+  // These work for any thread as a whole.
+  const whole = 'whole', roots = { NSManagedObject: maker, ValueTransformer: whole, NSEntityMigrationPolicy: whole, NSPersistentContainer: whole }
+  const found = madeFromClass(sources, roots).filter(one => {
+    const words = /(?:@\w+(?:\([^()]*\))?\s+|\b(?:public|open|internal|private|fileprivate|package|final|nonisolated)\s+)*$/.exec(one.code.slice(Math.max(0, one.from - 400), one.from))![0]
+    return !/\bnonisolated\b/.test(words) && (/@MainActor\b/.test(words) ? one.maker !== whole : isOnMain[one.module])
+  })
+  sources.forEach((files, module) => change(files, found.filter(one => one.module === module).flatMap(one => {
+    if (one.maker === whole) return [{ file: one.file, at: one.from, length: 0, text: 'nonisolated ' }]
+    const free = (words: string, at: number): Change[] => (/\bnonisolated\b|@MainActor\b/.test(words) ? [] : [{ file: one.file, at, length: 0, text: 'nonisolated ' }])
+    const inits = initsOf(one).filter(init => init.labels === names || init.labels === 'context:'), body = ownMembers(one.code.slice(one.at, one.end))
+    const changes = inits.flatMap(init => free(init.words, init.at))
+    if (!inits.some(init => init.labels === names)) changes.push({ file: one.file, at: one.at, length: 0, text: ` ${isShared(one)}nonisolated required ${maker} { super.init(entity: entity, insertInto: context) };` })
+    for (const match of body.matchAll(/(?<![.\w@])(?:(?:public|open|internal|final|class|nonisolated|override)\s+)*\boverride\s+(?:(?:public|open|internal|final|class|nonisolated)\s+)*(var|func)\s+[^{]*\{/g)) {
+      const at = one.at + match.index, open = at + match[0].length
+      if (/\bnonisolated\b/.test(match[0])) continue
+      changes.push(...free(match[0], at))
+      // What gives nothing back can still do what only the main actor may.
+      if (match[1] === 'func' && !match[0].includes('->')) changes.push({ file: one.file, at: open, length: 0, text: `${/\bthrows\b/.test(match[0]) ? ' try' : ''} MainActor.assumeIsolated { () -> Void in` }, { file: one.file, at: endOf(one.code, open - 1) - 1, length: 0, text: '} ' })
+    }
+    return changes
+  })))
+}

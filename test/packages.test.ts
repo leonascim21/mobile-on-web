@@ -356,14 +356,19 @@ test('takes nothing of this computer into a demo, and says what a package keeps 
 test('takes a package’s translations and xibs, and says which of its files nothing can compile', async () => {
   const xib = '<document targetRuntime="iOS.CocoaTouch"><objects><view id="a" customClass="Card" customModuleProvider="target"/></objects></document>'
   const kit = packageOnWeb('Kit', {
-    'Sources/Kit/A.swift': 'import UIKit\npublic final class Card: UIView {}\n', 'Sources/Kit/Texts/en.lproj/Kit.strings': '', 'Sources/Kit/Some.bundle/en.lproj/No.strings': '', 'Sources/Kit/Old.xib': '', 'Sources/Kit/Texts/Base.lproj/Card.xib': xib, 'Sources/Kit/Row.xib': xib, 'Sources/Kit/Model.xcdatamodeld/One.xcdatamodel/contents': '',
+    'Sources/Kit/A.swift': 'import UIKit\npublic final class Card: UIView {}\n', 'Sources/Kit/Texts/en.lproj/Kit.strings': '', 'Sources/Kit/Some.bundle/en.lproj/No.strings': '', 'Sources/Kit/Old.xib': '', 'Sources/Kit/Texts/Base.lproj/Card.xib': xib, 'Sources/Kit/Row.xib': xib, 'Sources/Kit/Broken.xcdatamodeld/One.xcdatamodel/contents': '',
+    'Sources/Kit/Data/Model.xcdatamodeld/One.xcdatamodel/contents': '<?xml version="1.0"?><model type="com.apple.IDECoreDataModeler.DataModel"><entity name="Item" representedClassName=".Item" codeGenerationType="class"><attribute name="name" optional="YES" attributeType="String"/></entity></model>',
   }, { targets: { Kit: {} } })
   const module = (await collect(app({ Kit: 'Kit' }, [kit], 'import Kit\n')))[1]!, at = '_packages/kit/Sources/Kit/'
   const nib = '{"version":1,"setup":["Kit._InterfaceSetup_Kit"],"objects":[{"id":"a","is":"view","class":"Kit.Card"}]}'
   expect(String(module.files.get(`${at}Row.nib`))).toBe(nib)
   expect(String(module.files.get(`${at}Texts/Base.lproj/Card.nib`))).toBe(nib)
-  expect(module.resources).toEqual([`${at}Model.xcdatamodeld`, `${at}Old.xib`, `${at}Row.nib`, `${at}Texts/Base.lproj`, `${at}Texts/en.lproj`].map(path => `.process("${path}")`))
-  expect(module.lost).toEqual([`What is in \`${at}Model.xcdatamodeld\` is missing, because it can’t be compiled for a browser yet.`, `What is in \`${at}Old.xib\` is missing: line 1: not one element.`])
+  expect(module.resources).toEqual([...[`${at}Old.xib`, `${at}Row.nib`, `${at}Texts/Base.lproj`, `${at}Texts/en.lproj`].map(path => `.process("${path}")`), '.copy("MobileOnWeb/CoreData/Model.momd")'])
+  expect(module.lost).toEqual([expect.stringMatching(/^The data model `_packages\/kit\/Sources\/Kit\/Broken\.xcdatamodeld` is missing: One\.xcdatamodel\/contents/), `What is in \`${at}Old.xib\` is missing: line 1: not one element.`])
+  // Its data model is code now, and the site only has what says whose it is.
+  expect(module.files.get('MobileOnWeb/CoreData/Model.momd/One.mom')).toBe('Kit')
+  expect(module.files.get('MobileOnWeb/CoreData/Model.swift')).toContain('nonisolated public class Item: NSManagedObject')
+  expect([...module.files.keys()].filter(name => name.includes('xcdatamodel'))).toEqual([])
 })
 
 test('leaves out a package that is only for the Mac, and tells of one that code can do without', async () => {
