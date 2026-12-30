@@ -1,5 +1,5 @@
 import { blank } from '../swift.ts'
-import { endOf } from './edits.ts'
+import { endOf, partsAt } from './edits.ts'
 import { classBound } from './optional.ts'
 
 /**
@@ -46,6 +46,11 @@ function answered(original: string, onPhone: boolean): string {
       : [[/\bFoundation(?:Essentials|Internationalization)\.(?=[A-Za-z_])/g, 'Foundation.'],
         // A price from the App Store is an `NSDecimalNumber`, which only Objective-C turns into a `Decimal`.
         [/(?<![\w.?!)\]])(?=[^\W\d])(?<!\b(?:let|var|is)\s+)(?:\w+(?:\([^()]*\))?[?!]?\.)*\w+(?:\([^()]*\))?\s+as\s+Decimal\b\??(?![\w.])|(?<=\))\s+as\s+Decimal\b(?![\w.?])/g, (text: string) => `${text.replace(/\s+as\s+Decimal\??$/, '')}._decimal`],
+        // A request for one class of objects is another type than one for any, and only Objective-C lets one stand for the other.
+        [/(?<=[\w)\]])\s+as([!?])\s+NSFetchRequest<\s*[\w.]+\s*>/g, (text: string) => {
+          const [, sign, type] = /as([!?])\s+NSFetchRequest<\s*([\w.]+)/.exec(text)!
+          return `._as(${type}.self)${sign === '?' ? ` as NSFetchRequest<${type}>?` : ''}`
+        }],
         // What a class is called, which any NSObject says of itself.
         [/\btype\(of:\s*\w+\s*\)\.description\(\)/g, (text: string) => `String(reflecting: ${text.replace(/\.description\(\)$/, '')})`],
         // A text or a number is no object here, as in the defaults of Firebase's remote config: ["greeting": "Hello" as NSObject].
@@ -104,12 +109,99 @@ export function withoutObjectiveC(source: string): string {
   }
   // A layer's own property, whose value Core Animation keeps so that it can animate it.
   for (const match of code.matchAll(/@NSManaged\s+((?:(?:public|open|internal|private|fileprivate)\s+)?)var\s+(\w+)\s*:\s*([\w.<>[\] ]+[?!]?)/g)) {
-    if (!/\bclass\s+\w+\s*:[^{]*\bCA\w*Layer\b[^{]*$/.test(headAround(code, match.index))) continue
+    if (!isInLayer(code, match.index)) continue
     const [all, access, name, type] = match as unknown as [string, string, string, string]
     changes.push({ at: match.index, length: all.length, text: `${access}var ${name}: ${type.trim()} { get { _ownValue("${name}") } set { _setOwnValue(newValue, "${name}") } }` })
   }
+  changes.push(...managedIn(code))
   for (const { at, length, text } of changes.sort((a, b) => b.at - a.at)) source = source.slice(0, at) + text + source.slice(at + length)
   return source
+}
+
+/** Where a type ends in blanked code: at the end of its line, unless a bracket is still open there. */
+function endOfType(code: string, at: number): number {
+  let depth = 0
+  for (; at < code.length; at++) {
+    if ('([<'.includes(code[at]!)) depth++
+    else if (')]'.includes(code[at]!) || code[at] === '>' && code[at - 1] !== '-') { if (depth-- === 0) break }
+    else if (depth === 0 && /[\n;{}=,]|@/.test(code[at]!)) break
+  }
+  return at - /\s*$/.exec(code.slice(0, at))![0].length
+}
+
+interface Managed { at: number, /** What stands before it. */ before: string, /** The words between `@NSManaged` and `var` or `func`. */ between: string, kind: string, name: string, /** What Core Data calls it. */ named?: string, after: number, isPrivate: boolean }
+
+const attributes = String.raw`@\w+(?:\([^()]*\))?`, access = 'public|open|internal|private|fileprivate|package|override|dynamic|final|weak|unowned|nonisolated'
+const managedWord = new RegExp(String.raw`@NSManaged\b((?:\s+(?:${attributes}|(?:${access})(?:\((?:set|unsafe)\))?))*)\s+(var|func)\s+(`+'`?\\w+`?'+String.raw`)\s*`, 'g')
+const wordsBefore = new RegExp(String.raw`(?:${attributes}\s+|\b(?:${access})(?:\((?:set|unsafe)\))?\s+)*$`)
+
+/** Everything in blanked code that says `@NSManaged`. `@objc(name)` can give a property another name for Core Data. */
+export const managedMembers = (code: string): Managed[] => [...code.matchAll(managedWord)].map(match => {
+  const [all, between, kind, written] = match as unknown as [string, string, string, string]
+  const before = wordsBefore.exec(code.slice(Math.max(0, match.index - 400), match.index))![0], words = before + between
+  return {
+    at: match.index, before, between, kind, name: written.replaceAll('`', ''), named: /@objc\s*\(\s*([\w:]+)\s*\)/.exec(words)?.[1], after: match.index + all.length,
+    isPrivate: /\b(?:file)?private\b(?!\s*\()/.test(words),
+  }
+})
+
+/**
+ * Core Data's own properties and methods, which Objective-C fills in when they are first used. A property reads and
+ * writes the value of its name. A method adds to a relationship or changes it.
+ */
+function managedIn(code: string): { at: number, length: number, text: string }[] {
+  const changes: { at: number, length: number, text: string }[] = []
+  for (const { at, before, between, kind, name, named, after } of managedMembers(code)) {
+    if (isInLayer(code, at)) continue
+    let end: number, body: string | undefined
+    if (kind === 'var') {
+      if (code[after] !== ':') continue
+      end = endOfType(code, after + 1)
+      const key = JSON.stringify(named ?? name)
+      body = `{ get { _managed(${key}) } set { _setManaged(newValue, ${key}) } }`
+    } else {
+      if (code[after] !== '(') continue
+      const { parts, end: close } = partsAt(code, after), result = /^\s*->\s*/.exec(code.slice(close))
+      end = result ? endOfType(code, close + result[0].length) : close
+      body = bodyOf(name, named, parts.map(part => part.text))
+    }
+    // One that has a body already needs none.
+    if (!body || /^\s*\{/.test(code.slice(end))) continue
+    // Core Data's own are for every thread, also in a class that is on the main one.
+    const word = '@NSManaged'.length
+    changes.push({ at, length: word, text: /\bnonisolated\b|@MainActor\b/.test(before + between) ? ' '.repeat(word) : 'nonisolated' }, { at: end, length: 0, text: ` ${body}` })
+    // Only what is stored can be held weakly.
+    for (const one of between.matchAll(/\b(?:weak|unowned)\b/g)) changes.push({ at: at + word + one.index, length: one[0].length, text: ' '.repeat(one[0].length) })
+  }
+  return changes
+}
+
+const isInLayer = (code: string, at: number) => /\bclass\s+\w+\s*:[^{]*\bCA\w*Layer\b[^{]*$/.test(headAround(code, at))
+
+/** What a method of Core Data's does, from its Objective-C name or else from how Swift calls it. */
+function bodyOf(name: string, selector: string | undefined, parts: string[]): string | undefined {
+  const values = parts.filter(part => part.trim()).map(part => {
+    const [, label, own] = /^\s*(`?\w+`?)(?:\s+(`?\w+`?))?\s*:/.exec(part) ?? []
+    return { label: label ?? '', value: `${own ?? label ?? ''}${/:\s*NSIndexSet\b/.test(part) ? ' as IndexSet' : ''}` }
+  })
+  const [first, second] = values.map(one => one.value), types = parts.map(part => part.slice(part.indexOf(':') + 1).trim())
+  const key = (text: string) => JSON.stringify(text[0]!.toLowerCase() + text.slice(1))
+  const primitive = /^(?:set)?[pP]rimitive[A-Z]/.test(name)
+  if (primitive && !first) return `{ _managed("${name}") }`
+  if (primitive && first) return `{ _setManaged(${first}, "primitive${name.slice('setPrimitive'.length)}") }`
+  if (!first) return undefined
+  const says = (pattern: RegExp) => pattern.exec(selector ?? '')?.slice(1).find(Boolean)
+  const spelled = says(/^(?:insertObject:in(\w+)AtIndex:|insert(\w+):atIndexes:|removeObjectFrom(\w+)AtIndex:|remove(\w+)AtIndexes:|replaceObjectIn(\w+)AtIndex:\w+:|replace(\w+)AtIndexes:\w+:|(?:add|remove)(\w+)Object:|(?:add|remove)(\w+):)$/)
+  const to = spelled ?? /^(?:add|remove|replace|insert)(?:To|From|Into)?([A-Z]\w*?)(?:Object)?$/.exec(name)?.[1]
+  if (!to) return undefined
+  const kind = /^(add|insert|remove|replace)/.exec(selector ?? name)?.[1]
+  const isAt = values.at(-1)!.label === 'at' || /AtIndex(?:es)?:/i.test(selector ?? '') || /^(?:Int|IndexSet|NSIndexSet)$/.test(types.at(-1)!)
+  switch (kind) {
+    case 'add': return `{ _genAdd(${first}, ${key(to)}) }`
+    case 'insert': return second && `{ _genInsert(${first}, at: ${second}, ${key(to)}) }`
+    case 'remove': return `{ _genRemove(${isAt ? 'at: ' : ''}${first}, ${key(to)}) }`
+    case 'replace': return second && `{ _genReplace(at: ${first}, with: ${second}, ${key(to)}) }`
+  }
 }
 
 /** What stands before the brace a place in blanked code is inside of. */

@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { expect, test } from 'vitest'
 import { sync } from '../src/build.ts'
 import { explain, problemsIn } from '../src/diagnostics.ts'
-import { withCellsThatCanBeMade, withEmptyLayers, withoutTwins } from '../src/generate/edits.ts'
+import { withCellsThatCanBeMade, withEmptyLayers, withObjectsOnMain, withoutTwins } from '../src/generate/edits.ts'
 import { withDelegatesThatCanBeMade } from '../src/generate/delegates.ts'
 import { withOverridesInClasses } from '../src/generate/extensions.ts'
 import { withOptionalRequirements } from '../src/generate/optional.ts'
@@ -61,7 +61,7 @@ extension Outer.Hands { func b() { add(#selector(pan(_:with:)), #selector(UIResp
 }
 extension Outer.Hands { func b() { add(Selector("pan:with:", Outer.Hands.pan(_:with:)), Selector("resignFirstResponder", UIResponder.resignFirstResponder)) } }`)
   // What needs the real thing is left for the compiler to point at.
-  for (const source of ['@objc protocol A { @objc optional func b() }', 'let a = #selector(getter: B.c)', '@NSManaged var a: Int']) expect(asOnPhone(source)).toBe(source)
+  for (const source of ['@objc protocol A { @objc optional func b() }', 'let a = #selector(getter: B.c)']) expect(asOnPhone(source)).toBe(source)
 })
 
 test('lets a class’s extension override what it inherits', () => {
@@ -416,11 +416,76 @@ test('has tables make cells from their classes, also those of a package’s', ()
   expect(cells(plain)).toEqual([plain])
 })
 
+test('writes what Core Data fills in on an iPhone', () => {
+  const inRow = (code: string) => asOnPhone(`class Row: NSManagedObject {\n${code}\n}`).split('\n').slice(1, -1).join('\n')
+  const own = (name: string) => `{ get { _managed("${name}") } set { _setManaged(newValue, "${name}") } }`
+  for (const [code, name] of [
+    ['public var a: Int64', 'a'], ['open var a: [String: Any]?', 'a'], ['private(set) var a: Set<Row>', 'a'], ['dynamic var a: Date!', 'a'], ['override var a: Row?', 'a'], ['var `in`: [NSNumber: [String: String]]?', 'in'],
+    ['var a: Outer.Inner<[Int], (Int) -> Void>?', 'a'],
+  ] as const) expect(inRow(`  @NSManaged ${code} // why\n  var other = 1`)).toBe(`  nonisolated ${code} ${own(name)} // why\n  var other = 1`)
+  // Another name for Objective-C is the one in the model, on either side.
+  expect(inRow('  @NSManaged @objc(amount) private var _amount: NSNumber?')).toBe(`  nonisolated               private var _amount: NSNumber? ${own('amount')}`)
+  expect(inRow('  @objc(amount) @NSManaged private var _amount: NSNumber?')).toBe(`                nonisolated private var _amount: NSNumber? ${own('amount')}`)
+  expect(inRow('  @NSManaged\n  public\n  var a: Int\n  @NSManaged weak var b: Row?')).toBe(`  nonisolated\n  public\n  var a: Int ${own('a')}\n  nonisolated      var b: Row? ${own('b')}`)
+  const methods = [
+    ['@objc(addTagsObject:) @NSManaged public func addToTags(_ value: Tag)', '_genAdd(value, "tags")'], ['@NSManaged func removeFromTags(_ values: Set<Tag>)', '_genRemove(values, "tags")'],
+    ['@NSManaged func addTags(_ values: NSSet)', '_genAdd(values, "tags")'], ['@objc(removeObjectFromTagsAtIndex:) @NSManaged func removeFromTags(at idx: Int)', '_genRemove(at: idx, "tags")'],
+    ['@objc(insertObject:inTagsAtIndex:) @NSManaged func insertIntoTags(_ value: Tag, at idx: Int)', '_genInsert(value, at: idx, "tags")'], ['@objc(insertTags:atIndexes:) @NSManaged func insertIntoTags(_ values: [Tag], at indexes: NSIndexSet)', '_genInsert(values, at: indexes as IndexSet, "tags")'],
+    ['@objc(replaceObjectInTagsAtIndex:withObject:) @NSManaged func replaceTags(at idx: Int, with value: Tag)', '_genReplace(at: idx, with: value, "tags")'],
+  ]
+  for (const [code, call] of methods) expect(inRow(`  ${code}`)).toContain(call)
+  const all = `class Row: NSManagedObject {\n${methods.map(([code]) => code).join('\n')}\n@NSManaged var a: Int\n}`, once = asOnPhone(all)
+  expect(once.split('\n').length).toBe(all.split('\n').length)
+  expect(asOnPhone(once)).toBe(once)
+  expect(once).not.toContain('@NSManaged')
+})
+
+test('keeps a class of objects on the main actor, where Core Data calls it', () => {
+  const rows = `import CoreData
+class Row: NSManagedObject {
+  @NSManaged var a: Int
+  override func awakeFromInsert() {
+    super.awakeFromInsert()
+  }
+  public override func validateForInsert() throws { try super.validateForInsert() }
+  override class func entity() -> NSEntityDescription { b }
+  override nonisolated func willSave() {}
+  func other() {}
+}
+nonisolated class Free: NSManagedObject {}
+open class Two: Row { required init(entity: NSEntityDescription, insertInto context: NSManagedObjectContext?) { super.init(entity: entity, insertInto: context) } }
+`
+  const files = new Map([['Row.swift', rows]]), apart = new Map([['Row.swift', rows]])
+  withObjectsOnMain([files, apart], [true, false])
+  expect(apart.get('Row.swift')).toBe(rows)
+  expect(files.get('Row.swift')).toBe(`import CoreData
+class Row: NSManagedObject { nonisolated required init(entity: NSEntityDescription, insertInto context: NSManagedObjectContext?) { super.init(entity: entity, insertInto: context) };
+  @NSManaged var a: Int
+  nonisolated override func awakeFromInsert() { MainActor.assumeIsolated { () -> Void in
+    super.awakeFromInsert()
+  } }
+  nonisolated public override func validateForInsert() throws { try MainActor.assumeIsolated { () -> Void in try super.validateForInsert() } }
+  nonisolated override class func entity() -> NSEntityDescription { b }
+  override nonisolated func willSave() {}
+  func other() {}
+}
+nonisolated class Free: NSManagedObject {}
+open class Two: Row { nonisolated required init(entity: NSEntityDescription, insertInto context: NSManagedObjectContext?) { super.init(entity: entity, insertInto: context) } }
+`)
+  const one = new Map([['Row.swift', '@MainActor final class Row: NSManagedObject {}\n@MainActor class Stack: NSPersistentContainer {}']])
+  withObjectsOnMain([one], [false])
+  expect(one.get('Row.swift')).toMatch(/\{ nonisolated required init\(entity:.*\n@MainActor class Stack/)
+  const other = new Map([['Colors.swift', 'final class Colors: ValueTransformer { override class func allowsReverseTransformation() -> Bool { true } }']])
+  withObjectsOnMain([other], [true])
+  expect(other.get('Colors.swift')).toBe('final nonisolated class Colors: ValueTransformer { override class func allowsReverseTransformation() -> Bool { true } }')
+})
+
 test('writes names and layers’ own properties without Objective-C', () => {
   expect(asOnPhone('a(#keyPath(Player.item.isReady), #keyPath(CALayer.isHidden), #keyPath(own), "#keyPath(A.b)")')).toBe('a("item.isReady", "hidden", "own", "#keyPath(A.b)")')
   expect(asOnPhone('@objc\npublic protocol A: NSObjectProtocol { func b() }')).toBe('     \npublic protocol A: AnyObject, NSObjectProtocol { func b() }')
   expect(asOnPhone('a(b.price as Decimal, c as Decimal?, 5 as Decimal); if case let d as Decimal = e {}; f(1) as Decimal')).toBe('a(b.price._decimal, c._decimal, 5 as Decimal); if case let d as Decimal = e {}; f(1)._decimal')
   expect(asOnPhone("      withBehavior: Self.rounding(of: (a))) as Decimal")).toBe("      withBehavior: Self.rounding(of: (a)))._decimal")
+  expect(asOnPhone('a(b.fetchRequest() as! NSFetchRequest<NSFetchRequestResult>); c(d as? NSFetchRequest<Row>); e as NSFetchRequest<Row>')).toBe('a(b.fetchRequest()._as(NSFetchRequestResult.self)); c(d._as(Row.self) as NSFetchRequest<Row>?); e as NSFetchRequest<Row>')
   expect(asOnPhone('_ a: fpos_t')).toBe('_ a: Int64')
   expect(asOnPhone('if #available(iOS 27.0, *), a {} else if #available(iOS 26.4, macOS 27, *) {}; guard #unavailable(iOS 9999) else {}')).toBe('if false, a {} else if #available(iOS 26.4, macOS 27, *) {}; guard true else {}')
   expect(asOnPhone('let a = type(of: b).description()')).toBe('let a = String(reflecting: type(of: b))')
@@ -428,7 +493,7 @@ test('writes names and layers’ own properties without Objective-C', () => {
   public var end: CGFloat { get { _ownValue("end") } set { _setOwnValue(newValue, "end") } }
 }
 class Row: NSManagedObject {
-  @NSManaged var a: Int
+  nonisolated var a: Int { get { _managed("a") } set { _setManaged(newValue, "a") } }
 }`)
 
   const files = new Map([['Ring.swift', 'class Ring: Base {\n  let a: Int\n  init(a: Int) { self.a = a; super.init() }\n}\n'], ['Base.swift', 'class Base: CAShapeLayer {\n  override init() { super.init() }\n}\nclass Dot: Base {\n  func b() { C.init(a) }\n}\nclass View: UIView { init(a: Int) {} }\n']])

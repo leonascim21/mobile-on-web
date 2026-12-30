@@ -177,7 +177,7 @@ test('leaves out files that are only for another platform', () => {
   expect(inspect(folder).target.sources).toEqual(['App/Both.swift', 'App/Main.swift', 'Phone.swift'])
 })
 
-test('has the app’s own property lists and texts, and names a data model in a project that lists its files', () => {
+test('has the app’s own property lists and texts, and a data model of a project that lists its files', () => {
   for (const file of ['App/Countries.plist', 'App/Terms.md', 'App/Info.plist', 'App/Config/App-Info.plist', 'App/App.entitlements', 'Data.xcdatamodeld/Data.xcdatamodel/contents']) write(file)
   project({
     settings: 'INFOPLIST_FILE = "$(SRCROOT)/App/Config/App-Info.plist"; ', target: 'buildPhases = (B);', group: 'V',
@@ -186,7 +186,7 @@ test('has the app’s own property lists and texts, and names a data model in a 
   })
   const report = inspect(folder)
   expect(report.target.resources).toEqual(['App/Countries.plist', 'App/Terms.md', 'Data.xcdatamodeld'])
-  expect(report.notCompiled).toEqual(['Data.xcdatamodeld'])
+  expect(report.notCompiled).toEqual([])
   expect(report.target.infoFile).toBe('App/Config/App-Info.plist')
 })
 

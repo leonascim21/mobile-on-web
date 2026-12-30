@@ -58,11 +58,11 @@ export function kindOf(folder: string): 'ios' | 'expo' | undefined {
   return findXcodeproj(folder) ? 'ios' : undefined
 }
 
-/** Data models made in Xcode, and storyboards and xibs that can't be read. A launch screen isn't missed: a demo has its own loading screen. */
+/** What Xcode compiles and nothing here can, and storyboards and xibs that can't be read. A launch screen isn't missed: a demo has its own loading screen. */
 function notCompiled(folder: string, resources: string[]): string[] {
   return resources
     .flatMap(path => extname(path) === '.lproj' ? readdirSync(join(folder, path)).sort().map(name => join(path, name)) : [path])
-    .filter(path => /\.(?:xcdatamodeld?|storyboard|xib|intentdefinition)$/.test(path) && !/^Launch ?Screen\b/i.test(basename(path)) && !(isInterface(path) && existsSync(join(folder, path)) && typeof openInterface(readFileSync(join(folder, path), 'utf8'), path) !== 'string'))
+    .filter(path => /\.(?:xcmappingmodel|momd?|storyboard|xib|intentdefinition)$/.test(path) && !/^Launch ?Screen\b/i.test(basename(path)) && !(isInterface(path) && existsSync(join(folder, path)) && typeof openInterface(readFileSync(join(folder, path), 'utf8'), path) !== 'string'))
 }
 
 function codeUnder(folder: string, skipped: string[]): string[] {

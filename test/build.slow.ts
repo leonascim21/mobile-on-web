@@ -102,3 +102,26 @@ test('an app made in Interface Builder shows its screens, and its connections wo
   expect(lines.at(-1)).toBe('checked')
   expect(lines).toContain('ok unwind')
 }, 1_000_000)
+
+test('an app keeps what its data models describe', async () => {
+  const shelf = join(folder, 'Shelf')
+  cpSync(new URL('../fixtures/Shelf', import.meta.url).pathname, shelf, { recursive: true })
+  const { out, check } = await build(shelf, { fast: true })
+  expect(check).toEqual({ state: 'ready', errors: [], warnings: [] })
+  const site = join(out, 'site')
+  expect(execFileSync('find', ['.', '-name', '*.xcdatamodel*'], { cwd: site, encoding: 'utf8' })).toBe('')
+  // Two visits in one browser: the app again once it is there.
+  writeFileSync(join(site, 'twice.html'), `<iframe src="app.html"></iframe><script>
+    const frame = document.querySelector('iframe'), wait = setInterval(() => {
+      if (frame.contentDocument.documentElement.dataset.state !== 'ready') return
+      clearInterval(wait)
+      frame.contentWindow.location.reload()
+    }, 100)
+  </script>`)
+  const { url, server } = await serve(site, 0)
+  const lines = await printed(`${url}twice.html`, 'shelf done with 2 notes')
+  server.close()
+  expect(lines.filter(line => /^WRONG/.test(line))).toEqual([])
+  expect(lines).toEqual(expect.arrayContaining(['found 0 books', 'ok accessors', 'ok one book for one number', 'ok template', 'ok all models',
+    'shelf done with 1 notes', 'found 2 books', 'ok the same books', 'ok ordered', 'ok a class of its own', 'ok colors', 'ok words', 'ok date', 'ok price 12.34', 'shelf done with 2 notes']))
+}, 1_000_000)

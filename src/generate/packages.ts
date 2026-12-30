@@ -187,7 +187,7 @@ export class Packages {
 }
 
 /** Folders that count as one file, so nothing in them is code of the target. */
-const closed = new Set(['.docc', '.playground', '.xcassets', '.xcdatamodeld', '.xcodeproj', '.bundle', '.xcframework'])
+const closed = new Set(['.docc', '.playground', '.xcassets', '.xcdatamodeld', '.xcdatamodel', '.xcmappingmodel', '.xcodeproj', '.bundle', '.xcframework'])
 
 /** Every file under a folder, also behind links, sorted. */
 export function filesUnder(folder: string): string[] {
@@ -239,7 +239,7 @@ export interface TargetFiles {
 const cSources = new Set(['.c', '.cc', '.cpp', '.cxx', '.m', '.mm', '.s', '.S'])
 const cHeaders = new Set(['.h', '.hh', '.hpp', '.hxx', '.inc', '.inl', '.def', '.modulemap'])
 /** What Xcode takes as a resource of a package without being told. */
-const known = new Set(['.xcassets', '.xcstrings', '.xcdatamodeld', '.storyboard', '.xib', '.lproj'])
+const known = new Set(['.xcassets', '.xcstrings', '.xcdatamodeld', '.xcdatamodel', '.xcmappingmodel', '.storyboard', '.xib', '.lproj'])
 
 /** The files of a target, by what becomes of them. */
 export function filesOf(folder: string, target: DumpedTarget): TargetFiles {
