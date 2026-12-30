@@ -16,4 +16,8 @@ public final class TodoList {
     public var items: [Todo]
     public var left: Int { items.count { !$0.isDone } }
     public init(items: [Todo]) { self.items = items }
+
+    /// The package's own texts.
+    public static var add: String { String(localized: "Add", bundle: .module) }
+    public var things: String { .localizedStringWithFormat(NSLocalizedString("things", bundle: .module, comment: ""), items.count) }
 }

@@ -11,6 +11,7 @@ import { withOverridesInClasses } from '../src/generate/extensions.ts'
 import { withOptionalRequirements } from '../src/generate/optional.ts'
 import { bringConversions, bringMore, modulesFor } from '../src/generate/modules.ts'
 import { importsOf, placeOf } from '../src/generate/modules.ts'
+import { bringTexts } from '../src/generate/texts.ts'
 import { manifest, settingsFromPackage, settingsFromXcode, traitsFor, usesRounded } from '../src/generate/package.ts'
 import { asOnPhone, withoutOutlets } from '../src/generate/source.ts'
 import { overflowsIn, widen } from '../src/generate/wide.ts'
@@ -569,6 +570,30 @@ test('brings Core Text to the modules that use it', () => {
   const mentions = module('import UIKit\n// CTFont is not needed\nstruct CTA {}\n')
   bringMore(mentions)
   expect(mentions.imports).toEqual(['UIKit'])
+})
+
+test('writes the names for a module’s own texts that Xcode writes, where they are asked for', () => {
+  const made = (text: string, resources: string[] = [], catalogs: { path: string, bytes: Uint8Array }[] = []) => {
+    const module = { name: 'Kit', imports: [], resources, settings: ['.define("DEBUG")'], files: new Map<string, string | Uint8Array>([['A.swift', text]]) }
+    bringTexts(module, catalogs)
+    bringTexts(module, catalogs)
+    return module.files.get('MobileOnWeb/Texts.swift')
+  }
+  const process = ['.process("Resources")']
+  const forBundle = 'import Foundation\n\nextension Bundle {\n    nonisolated static var module: Bundle { .main }\n}\n'
+  const forResources = 'import Foundation\n\nextension LocalizedStringResource.BundleDescription {\n    nonisolated static var module: Self { .atURL(Bundle.module.bundleURL) }\n}\n'
+  expect(made('let a = Bundle.module')).toBe(forBundle)
+  expect(made('let a = Text("a", bundle: .module)')).toBe(forBundle)
+  expect(made('let a = LocalizedStringResource("a", bundle: .module)', process)).toBe(forResources)
+  expect(made('let a = Text("a") // Bundle.module', process)).toBeUndefined()
+  expect(made('let module = "Bundle.module"; let b = MyBundle.module')).toBeUndefined()
+  // An app's own that is only for Xcode isn't compiled here.
+  const own = 'extension Foundation.Bundle {\n  static let other = { 1 }()\n  public static let module = Bundle.main\n}\n'
+  expect(made(`${own}let a = Bundle.module`)).toBeUndefined()
+  expect(made(`#if !SWIFT_PACKAGE\n${own}#endif\nlet a = Bundle.module`)).toBe(forBundle)
+  expect(made('extension LocalizedStringResource.BundleDescription { fileprivate static var module: Self { .main } }\nlet a = f(.module)', process)).toBeUndefined()
+  const catalog = { path: 'Resources/Localizable.xcstrings', bytes: Buffer.from(JSON.stringify({ sourceLanguage: 'en', strings: { hello: { extractionState: 'manual' } } })) }
+  expect(made('let a = Text(.hello)', process, [catalog])).toBe('import Foundation\n\nextension LocalizedStringResource {\n    nonisolated static var hello: LocalizedStringResource { LocalizedStringResource("hello", defaultValue: "hello", table: "Localizable", bundle: .atURL(Bundle.module.bundleURL)) }\n}\n')
 })
 
 test('does a calculation in 64 bits where the compiler says a number is too big for an Int', () => {

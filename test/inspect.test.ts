@@ -19,7 +19,7 @@ test('finds what the app target builds, exceptions included', () => {
   expect(swiftFiles).toEqual([
     'Todo/TodoApp.swift', 'Todo/TodoScreen.swift', 'TodoKit/Sources/TodoKit/TodoList.swift', 'Widget/Shared.swift',
   ])
-  expect(target.resources).toEqual(['Todo/Assets.xcassets'])
+  expect(target.resources).toEqual(['Todo/Assets.xcassets', 'Todo/Localizable.xcstrings'])
   expect(packageTargets).toEqual([{ name: 'TodoKit', folder: 'TodoKit/Sources/TodoKit' }])
   expect(imports).toEqual(['Foundation', 'Observation', 'SwiftUI'])
   expect(missing).toEqual([])
