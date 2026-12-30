@@ -218,7 +218,7 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 **Swift**
 
 - `Int` is 32 bits in the browser, not 64. Where a number in the code is too big for that, the build does the calculation around it in `Int64`, so the result is the one an iPhone gives. A big number that the app keeps in an `Int` becomes a smaller one, and `REPORT.md` says where. A conversion such as `Int(date.timeIntervalSince1970 * 1000)` gives the low 31 bits instead of crashing. Sums and products of `Int` that get past 2,147,483,647 while the app runs still crash the demo: use `Int64` for these.
-- There is no Objective-C runtime. Methods marked `@objc` and handed to UIKit with `#selector` are translated and work. Other uses, such as `NSClassFromString`, `@IBOutlet` or protocols with optional methods, stop the build.
+- There is no Objective-C runtime. Methods marked `@objc` and handed to UIKit with `#selector` are translated and work, and so do the outlets and actions of storyboards. Other uses, such as `NSClassFromString` or protocols with optional methods, stop the build.
 
 **Which projects can be built**
 
@@ -229,7 +229,10 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 - SwiftUI's views have no UIKit views behind them here. A package that looks for those, such as SwiftUI Introspect, builds but finds none, so what the app does with them doesn't happen.
 - For a few packages swiftui-web has its own version, such as SDWebImage. MapLibre is one of them, but its maps stay empty, because the demo's page doesn't load anything from other sites.
 - Frameworks and libraries that are targets of the Xcode project don't work yet: move their code into a local package. CocoaPods aren't supported.
-- Storyboards, xib files, Core Data models and Siri intent definitions aren't compiled, so what is in them is missing. `inspect` and `REPORT.md` name them.
+- Storyboards and xib files work, in the app and in its packages: outlets, actions, constraints, table and collection cells, navigation and tab controllers, and segues. A missing storyboard or identifier stops the demo, as on an iPhone. A class, outlet or action that isn't in the code prints a line in the browser's console, and the demo goes on.
+- Storyboards for the Mac, the Watch or Apple TV, launch screens, and files in the format of Xcode 4 aren't read. `REPORT.md` says what was left out, and names each class, outlet or action that can't be used.
+- In a storyboard, size class variations are chosen when a view loads and don't change when the page is resized. A custom class for a navigation bar, tab bar, toolbar or constraint is ignored. A view with no web version, such as `PDFView`, is empty.
+- Core Data models and Siri intent definitions aren't compiled, so what is in them is missing. `inspect` and `REPORT.md` name them.
 - The app is built with its Debug settings, and code for the simulator is included. It finds the values of its `Info.plist` as on a phone, except for dates, data and what only iOS itself needs, such as the launch screen and the orientations. The device it runs on says it is an iPhone 17 Pro with iOS 26.
 
 **Where it has been tested**

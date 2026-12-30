@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.XIB" version="3.0" toolsVersion="23504" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES">
+    <device id="retina6_12" orientation="portrait" appearance="light"/>
+    <objects>
+        <placeholder placeholderIdentifier="IBFilesOwner" id="-1" userLabel="File's Owner" customClass="HelpViewController" customModule="Garden" customModuleProvider="target">
+            <connections>
+                <outlet property="helpLabel" destination="Hel-pl-bl1" id="Hel-o1-out"/>
+                <outlet property="view" destination="Hel-pv-ew1" id="Hel-o2-out"/>
+            </connections>
+        </placeholder>
+        <placeholder placeholderIdentifier="IBFirstResponder" id="-2" customClass="UIResponder"/>
+        <view clearsContextBeforeDrawing="NO" contentMode="scaleToFill" id="Hel-pv-ew1">
+            <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+            <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+            <subviews>
+                <label opaque="NO" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="Tap a plant to see it." textAlignment="center" lineBreakMode="tailTruncation" numberOfLines="0" baselineAdjustment="alignBaselines" adjustsFontSizeToFit="NO" translatesAutoresizingMaskIntoConstraints="NO" id="Hel-pl-bl1">
+                    <rect key="frame" x="20" y="415.5" width="353" height="21"/>
+                    <fontDescription key="fontDescription" style="UICTFontTextStyleHeadline"/>
+                    <nil key="textColor"/>
+                    <nil key="highlightedColor"/>
+                </label>
+                <button opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="roundedRect" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="Hel-pb-tn1">
+                    <rect key="frame" x="172" y="452" width="49" height="34"/>
+                    <state key="normal" title="Close"/>
+                    <connections>
+                        <action selector="close" destination="-1" eventType="touchUpInside" id="Hel-a1-act"/>
+                    </connections>
+                </button>
+            </subviews>
+            <viewLayoutGuide key="safeArea" id="Hel-ps-af1"/>
+            <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+            <constraints>
+                <constraint firstItem="Hel-pl-bl1" firstAttribute="centerY" secondItem="Hel-pv-ew1" secondAttribute="centerY" id="Hel-c1-con"/>
+                <constraint firstItem="Hel-pl-bl1" firstAttribute="leading" secondItem="Hel-ps-af1" secondAttribute="leading" constant="20" id="Hel-c2-con"/>
+                <constraint firstItem="Hel-ps-af1" firstAttribute="trailing" secondItem="Hel-pl-bl1" secondAttribute="trailing" constant="20" id="Hel-c3-con"/>
+                <constraint firstItem="Hel-pb-tn1" firstAttribute="top" secondItem="Hel-pl-bl1" secondAttribute="bottom" constant="16" id="Hel-c4-con"/>
+                <constraint firstItem="Hel-pb-tn1" firstAttribute="centerX" secondItem="Hel-pv-ew1" secondAttribute="centerX" id="Hel-c5-con"/>
+            </constraints>
+        </view>
+    </objects>
+    <resources>
+        <systemColor name="systemBackgroundColor">
+            <color white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+        </systemColor>
+    </resources>
+</document>

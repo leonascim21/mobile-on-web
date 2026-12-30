@@ -7,7 +7,7 @@ interface Class { file: string, name: string, parent: string, /** The place of t
 interface Member { file: string, owner: string, name: string, kind: string, labels: string, isOverride: boolean, from: number, nameAt: number, open: number, close: number, before: string, /** What a member is without saying so: `public` in a `public extension`. */ inherits: string, code: string }
 
 /** Says of each place in a file whether it is compiled: yes, no, or undefined where only the compiler can say. */
-function whereCompiled(code: string, rules: (text: string) => string): (at: number) => boolean | undefined {
+export function whereCompiled(code: string, rules: (text: string) => string): (at: number) => boolean | undefined {
   if (!/^[ \t]*#if\b/m.test(code)) return () => true
   const lines = code.split('\n')
   // The rules answer what only an iPhone or a page can, and move no line. All that counts here are the conditions.

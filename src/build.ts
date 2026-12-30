@@ -13,6 +13,7 @@ import { asOnPhone, asOnWeb } from './generate/source.ts'
 import { choosePins, type Wanted } from './generate/web.ts'
 import { overflowsIn, widen } from './generate/wide.ts'
 import { home } from './home.ts'
+import { builtName, isInterface } from './interface.ts'
 import { describeMissing, describePlaces, inspect, type Missing, type Place, type Report } from './inspect.ts'
 import { serve } from './preview.ts'
 import { count, notices, reportFor } from './report.ts'
@@ -274,6 +275,13 @@ async function addResources(report: Report, modules: Source[], work: string, out
         return false
       },
     })
+  }
+  // Storyboards and xibs are there as what the browser's UIKit reads.
+  for (const name of readdirSync(out, { recursive: true, encoding: 'utf8' })) if (isInterface(name)) rmSync(join(out, name), { recursive: true })
+  for (const module of modules) for (const [path, json] of module.interfaces ?? []) {
+    const language = /[^/]+\.lproj(?=\/[^/]+$)/.exec(path)?.[0] ?? '', to = join(out, language, builtName(basename(path)))
+    mkdirSync(dirname(to), { recursive: true })
+    writeFileSync(to, json)
   }
   lost.push(...leftOut(await run('python3', ['-I', join(frameworks, 'scripts/assets.py'), staged, '--js', join(out, 'manifest.js'), '--out', out])))
   cpSync(join(frameworks, 'Fixtures/Goldens/symbol/metrics-full.txt'), join(out, 'symbol-metrics.txt'))

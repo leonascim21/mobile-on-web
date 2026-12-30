@@ -6,6 +6,7 @@ import type { Check } from './chrome.ts'
 import type { Config } from './config.ts'
 import { whatIsMissing } from './generate/modules.ts'
 import type { Report } from './inspect.ts'
+import { isInterface } from './interface.ts'
 import { runtime } from './runtime.ts'
 import { type Pin, publicUrl } from './xcode/pins.ts'
 
@@ -70,7 +71,8 @@ export function reportFor({ name, report, config, simulated, cut = [], lost, byt
     ...[...config.overrides].map(([path, file]) => (file === null ? `\`${path}\` is left out.` : `\`${path}\` is replaced by your own version.`)),
     ...config.requests.map(one => `${one.method} \`${one.url}\` gets a saved answer.`),
     `${config.requests.length ? 'All other' : 'All'} network requests fail, as if there were no connection.`,
-    ...report.notCompiled.map(whatIsMissing),
+    // Why a storyboard or xib isn't there is among what is lost.
+    ...report.notCompiled.filter(file => !isInterface(file)).map(whatIsMissing),
     ...report.target.resources.some(file => /\.(?:lproj|strings|stringsdict|xcstrings)$/.test(file)) ? ['Texts in string files aren’t read yet. The demo shows a text’s key, or the default text that the code has for it.'] : [],
     ...cut.map(place => `A number in \`${place}\` doesn’t fit in a browser’s \`Int\` and is a smaller one. \`Int64\` holds it.`),
     ...lost,

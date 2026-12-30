@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="23504" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="Fst-ct-rl1">
+    <device id="retina6_12" orientation="portrait" appearance="light"/>
+    <scenes>
+        <!--First-->
+        <scene sceneID="Fst-sc-en1">
+            <objects>
+                <viewController storyboardIdentifier="First" id="Fst-ct-rl1" customClass="FirstStep" customModule="Garden" customModuleProvider="target" sceneMemberID="viewController">
+                    <userDefinedRuntimeAttributes>
+                        <userDefinedRuntimeAttribute type="string" keyPath="key" value="steps"/>
+                    </userDefinedRuntimeAttributes>
+                    <view key="view" contentMode="scaleToFill" id="Fst-vi-ew1">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <label opaque="NO" userInteractionEnabled="NO" contentMode="left" text="First" textAlignment="natural" lineBreakMode="tailTruncation" id="Fst-la-bl1">
+                                <rect key="frame" x="20" y="100" width="200" height="21"/>
+                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
+                            </label>
+                            <switch opaque="NO" contentMode="scaleToFill" on="YES" id="Fst-sw-it1">
+                                <rect key="frame" x="20" y="140" width="51" height="31"/>
+                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
+                            </switch>
+                            <view contentMode="scaleToFill" id="Fst-sp-in1" customClass="SpinnerView" customModule="Garden" customModuleProvider="target">
+                                <rect key="frame" x="20" y="190" width="40" height="40"/>
+                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
+                                <userDefinedRuntimeAttributes>
+                                    <userDefinedRuntimeAttribute type="string" keyPath="kindName" value="dots"/>
+                                    <userDefinedRuntimeAttribute type="number" keyPath="edge">
+                                        <real key="value" value="2"/>
+                                    </userDefinedRuntimeAttribute>
+                                </userDefinedRuntimeAttributes>
+                            </view>
+                            <button opaque="NO" contentMode="scaleToFill" buttonType="system" lineBreakMode="middleTruncation" id="Fst-bu-tt1">
+                                <rect key="frame" x="20" y="250" width="200" height="34"/>
+                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
+                                <state key="normal" title="Count"/>
+                                <connections>
+                                    <action selector="tapped" destination="Fst-ct-rl1" eventType="touchUpInside" id="Fst-ac-t01"/>
+                                </connections>
+                            </button>
+                            <button opaque="NO" contentMode="scaleToFill" buttonType="system" lineBreakMode="middleTruncation" id="Fst-bu-tt2">
+                                <rect key="frame" x="20" y="300" width="200" height="34"/>
+                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
+                                <state key="normal" title="Hint"/>
+                                <connections>
+                                    <segue destination="Hnt-ct-rl1" kind="popoverPresentation" identifier="hint" popoverAnchorView="Fst-bu-tt2" id="Fst-se-g01">
+                                        <popoverArrowDirection key="popoverArrowDirection" up="YES" down="YES"/>
+                                    </segue>
+                                </connections>
+                            </button>
+                            <button opaque="NO" contentMode="scaleToFill" buttonType="system" lineBreakMode="middleTruncation" id="Fst-bu-tt3">
+                                <rect key="frame" x="20" y="350" width="200" height="34"/>
+                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
+                                <state key="normal" title="Next"/>
+                                <connections>
+                                    <segue destination="Snd-ct-rl1" kind="presentation" identifier="second" id="Fst-se-g02"/>
+                                </connections>
+                            </button>
+                        </subviews>
+                        <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+                    </view>
+                    <connections>
+                        <outlet property="switch" destination="Fst-sw-it1" id="Fst-ou-t01"/>
+                        <outlet property="value" destination="Fst-la-bl1" id="Fst-ou-t02"/>
+                    </connections>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Fst-rs-p01" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+        <!--Hint-->
+        <scene sceneID="Hnt-sc-en1">
+            <objects>
+                <viewController storyboardIdentifier="Hint" id="Hnt-ct-rl1" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="Hnt-vi-ew1">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Hnt-rs-p01" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+        <!--Second-->
+        <scene sceneID="Snd-sc-en1">
+            <objects>
+                <viewController storyboardIdentifier="Second" id="Snd-ct-rl1" customClass="SecondStep" customModule="Garden" customModuleProvider="target" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="Snd-vi-ew1">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <button opaque="NO" contentMode="scaleToFill" buttonType="system" lineBreakMode="middleTruncation" id="Snd-bu-tt1">
+                                <rect key="frame" x="20" y="100" width="200" height="34"/>
+                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
+                                <state key="normal" title="Close"/>
+                                <connections>
+                                    <action selector="dismiss" destination="Snd-ct-rl1" eventType="touchUpInside" id="Snd-ac-t01"/>
+                                </connections>
+                            </button>
+                            <button opaque="NO" contentMode="scaleToFill" buttonType="system" lineBreakMode="middleTruncation" id="Snd-bu-tt2">
+                                <rect key="frame" x="20" y="150" width="200" height="34"/>
+                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
+                                <state key="normal" title="Next"/>
+                                <connections>
+                                    <segue destination="Lst-ct-rl1" kind="presentation" identifier="last" modalPresentationStyle="fullScreen" id="Snd-se-g01"/>
+                                </connections>
+                            </button>
+                        </subviews>
+                        <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Snd-rs-p01" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+            </objects>
+        </scene>
+        <!--Last-->
+        <scene sceneID="Lst-sc-en1">
+            <objects>
+                <viewController storyboardIdentifier="Last" id="Lst-ct-rl1" customClass="LastStep" customModule="Garden" customModuleProvider="target" sceneMemberID="viewController">
+                    <view key="view" contentMode="scaleToFill" id="Lst-vi-ew1" customClass="SKView">
+                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <button opaque="NO" contentMode="scaleToFill" buttonType="system" lineBreakMode="middleTruncation" id="Lst-bu-tt1">
+                                <rect key="frame" x="20" y="100" width="200" height="34"/>
+                                <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
+                                <state key="normal" title="Done"/>
+                                <connections>
+                                    <segue destination="Lst-ex-it1" kind="unwind" unwindAction="backToStart:" id="Lst-se-g01"/>
+                                </connections>
+                            </button>
+                        </subviews>
+                        <color key="backgroundColor" systemColor="systemBackgroundColor"/>
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="Lst-rs-p01" userLabel="First Responder" customClass="UIResponder" sceneMemberID="firstResponder"/>
+                <exit id="Lst-ex-it1" userLabel="Exit" sceneMemberID="exit"/>
+            </objects>
+        </scene>
+    </scenes>
+    <resources>
+        <systemColor name="systemBackgroundColor">
+            <color white="1" alpha="1" colorSpace="custom" customColorSpace="genericGamma22GrayColorSpace"/>
+        </systemColor>
+    </resources>
+</document>
