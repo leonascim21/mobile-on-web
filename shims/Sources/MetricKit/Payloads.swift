@@ -252,7 +252,7 @@ extension Measurement where UnitType == Unit { static var none: Self { Self(valu
 
 open class MXHistogram<UnitType: Unit>: NSObject {
     open var totalBucketCount: Int { 0 }
-    open var bucketEnumerator: NSEnumerator { NSEnumerator() }
+    open var bucketEnumerator: NSEnumerator { NSArray().objectEnumerator() }
 }
 
 open class MXHistogramBucket<UnitType: Unit>: NSObject {

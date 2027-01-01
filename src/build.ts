@@ -484,7 +484,7 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
     name, report, config, bytes, packages, chosen, lost: [...notThere(gone), ...lost, ...problem ? [problem] : [], ...problems, ...modules.flatMap(module => module.lost ?? [])], cut: cutIn(pack), wasm: readFileSync(join(app, `${product}.wasm`)), fast, check,
     languages, development,
     unchecked: unchecked?.split('\n')[0]!.replace(/:$/, ''),
-    simulated: [...new Set([...modules.flatMap(module => module.imports).filter(one => simulated.has(one)), ...modules.filter(module => module.isPretended && module.name !== 'Firebase').map(module => module.name)])].sort(),
+    simulated: [...new Set([...modules.flatMap(module => module.imports).filter(one => simulated.has(one) && !one.startsWith('_')), ...modules.filter(module => module.isPretended && module.name !== 'Firebase').map(module => module.name)])].sort(),
   }))
   checkOut(out, root) // Again, because a build is long enough to put something there.
   swapIn(next, out)

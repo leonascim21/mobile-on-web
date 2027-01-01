@@ -207,15 +207,52 @@ If you had a demo already, it stays as it was. You can then:
 - leave it out with `null`, if nothing else needs it,
 - or put the code in your app behind `#if !os(WASI)`.
 
-Some frameworks are simulated, because a browser can't do what they do. With the Screen Time ones (FamilyControls, ManagedSettings and DeviceActivity), asking for access succeeds, the picker offers made-up apps, and nothing is blocked. For what needs an account or hardware, your app finds what it finds in the iPhone simulator, and shows what it shows there:
+Some frameworks are simulated, because a browser can't do what they do. Your app finds what it would find on a phone without the hardware, the account or the permission, and shows what it shows there. `REPORT.md` lists what is simulated in your demo.
 
-- MessageUI: no mail account, and messages can't be sent.
-- VisionKit: no document camera, data scanner or Live Text.
-- CoreBluetooth: Bluetooth is unsupported.
-- GameController: nothing is connected.
-- MetricKit: no reports arrive.
+**No device is there**
 
-`REPORT.md` lists what is simulated in your demo.
+- CoreBluetooth, NearbyInteraction, WiFiAware and ProximityReader are unsupported.
+- GameController, ExternalAccessory, MultipeerConnectivity, CoreAudioKit and CarPlay never find or connect anything. DeviceDiscoveryUI shows what your app has for a phone without it.
+- CoreMIDI works inside your app, but no instrument is connected.
+- CoreNFC can't read tags, and CryptoTokenKit finds no smart cards. Making and reading NDEF messages and TLV records works.
+- HomeKit has one home without accessories. Rooms, scenes and automations last until the page is closed.
+- VisionKit has no document camera, data scanner or Live Text.
+
+**There is no account, or access is declined**
+
+- MessageUI has no mail account and can't send messages. Social has no accounts either.
+- MusicKit and AddressBook: access is declined. ShazamKit recognizes no song.
+- AppTrackingTransparency declines tracking, the identifier of AdSupport is all zeros, and AdServices has no token.
+- PassKit has no cards and takes no payments. The payment sheet closes without paying.
+- GroupActivities: SharePlay is never available.
+- DeviceCheck, AutomaticAssessmentConfiguration and ImagePlayground aren't available.
+
+**It seems to work, but nothing happens outside the app**
+
+- CallKit makes calls without the system's call screen. An incoming call is answered by itself after five seconds.
+- NetworkExtension can save a VPN and switch it on, but nothing goes through it. Joining a Wi-Fi network is declined. `NWEndpoint` is always the enum of the Network framework, also in a file that imports only NetworkExtension, where an iPhone has an older class of that name.
+- With the Screen Time frameworks (FamilyControls, ManagedSettings and DeviceActivity), asking for access succeeds, the picker offers made-up apps, and nothing is blocked.
+- AlarmKit alarms can be set, paused and stopped, but none rings.
+- ExposureNotification can be switched on, but finds no exposures.
+- ClassKit, FileProvider and FileProviderUI keep what your app adds until the page is closed, and no other app gets it.
+- JournalingSuggestions opens its picker without suggestions.
+
+**Nothing arrives, or nothing is found**
+
+- PushKit, MetricKit and SafetyKit report nothing, and AppClip has no App Clip code that opened the app.
+- SoundAnalysis, SensitiveContentAnalysis and IdentityLookup find and filter nothing.
+- DataDetection finds links, email addresses, phone numbers, amounts of money, measurements and dates, but no postal addresses, flights or parcels.
+- MediaToolbox: audio taps get no sound.
+
+**It can't be done in a page**
+
+- ReplayKit doesn't record the screen, and VideoToolbox doesn't encode or decode video.
+- MetalPerformanceShaders finds no Metal device.
+- CFNetwork: looking up a host fails. HTTP messages work.
+- MarketplaceKit can't install other apps.
+- What an app shows outside of its own screens isn't there: stickers and extensions of Messages, old Today widgets (NotificationCenter), notification screens of your own (UserNotificationsUI) and the camera on the Lock Screen (LockedCameraCapture).
+- The settings of Accessibility are those of a phone where nothing was changed. Announcements reach the visitor's screen reader.
+- IOSurface and ColorSync only know what your app itself makes.
 
 An API can also exist but behave differently from Apple's. The build can't notice that, so go through the demo before you publish it.
 
@@ -243,13 +280,13 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 
 **Sheets and menus**
 
-- Sheets can be dragged to another size or away, but they open and close without the slide, and a tap beside one doesn't close it.
+- Sheets can be dragged to another size or away, and those that UIKit code presents only away. They open and close without the slide, and a tap beside one from SwiftUI doesn't close it.
 - Menus open when the visitor holds a table row, a collection cell or a view with `.contextMenu`, with a finger or the mouse button, or right-clicks it. They open without the iPhone's lift and blur, and SwiftUI's `preview` isn't shown.
 - A row of a UIKit list that has both a menu and a drag delegate opens the menu, and can't be dragged after a hold.
 
 **What a browser can't do**
 
-- There is no vibration, and no widgets, notifications or work in the background.
+- There is no vibration, and no widgets, push notifications or work in the background. A notification that the app schedules itself comes only while the demo is open and if the visitor's browser allows it, and a repeating one comes once.
 - Browsers don't play sound or video with sound before the visitor touches the page. What the app starts earlier begins at the first touch.
 - A `WKWebView` shows web pages that are part of the app. Pages from the internet stay empty unless they have a saved answer, or their host is under `live` and the site allows being shown in a frame. `takeSnapshot` fails.
 - In the app's own web pages there is no WebRTC, and no shared or service workers from files. `window.open` only opens other sites.
@@ -270,14 +307,15 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 - A fetched results controller can make sections from a property of the model, but not from one your class computes: then everything is in one section without a name.
 - The limits a model can set for a value, such as the smallest or biggest, aren't checked.
 
-**3D scenes**
+**Games and 3D scenes**
 
+- GameplayKit works, except for scenes made in Xcode's editor (`.sks`) and saved decision trees. Random numbers repeat for the same seed, but aren't those an iPhone gives.
 - SceneKit scenes are drawn with WebGL. Lighting is simpler than Apple's: shadows come from one light only, and lighting environments made from a picture are ignored.
 
 **Swift**
 
 - `Int` is 32 bits in the browser, not 64. Where a number in the code is too big for that, the build does the calculation around it in `Int64`, so the result is the one an iPhone gives. A big number that the app keeps in an `Int` becomes a smaller one, and `REPORT.md` says where. A conversion such as `Int(date.timeIntervalSince1970 * 1000)` gives the low 31 bits instead of crashing. Sums and products of `Int` that get past 2,147,483,647 while the app runs still crash the demo: use `Int64` for these.
-- There is no Objective-C runtime. Methods marked `@objc` and handed to UIKit with `#selector` are translated and work, and so do the outlets and actions of storyboards. Other uses, such as `NSClassFromString` or protocols with optional methods, stop the build.
+- There is no Objective-C runtime. Methods marked `@objc` and handed to UIKit with `#selector` are translated and work, and so do the outlets and actions of storyboards. Protocols with optional methods work if each of those gives back nothing or an optional. Other uses, such as `NSClassFromString`, stop the build.
 
 **Which projects can be built**
 

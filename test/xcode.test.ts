@@ -58,7 +58,7 @@ test('knows which lines a browser build compiles', () => {
   const on = [true, false], off = [false, true], open = [undefined, undefined]
   for (const [condition, expected] of [
     ['os(iOS)', on], ['!os(WASI)', off], ['os(macOS)', off], ['os(macOS) || os(iOS)', on], ['!(os(macOS) || os(tvOS)) && DEBUG', on],
-    ['targetEnvironment(simulator)', on], ['targetEnvironment(macCatalyst)', off], ['canImport(CarPlay)', off], ['canImport(UIKit)', on],
+    ['targetEnvironment(simulator)', on], ['targetEnvironment(macCatalyst)', off], ['canImport(CarKey)', off], ['canImport(UIKit)', on],
     ['canImport(Foundation) && !os(WASI)', on], ['canImport(Kit)', open], ['canImport(Charts)', open], ['canImport(JavaScriptKit)', open],
     ['DEMO', open], ['!DEMO', open], ['swift(>=6.0)', open], ['swift(>=6.0) && os(macOS)', off], ['swift(>=6.0) || os(iOS)', on],
     ['os(macOS) ||', open], ['os(macOS) ?', open], ['(os(macOS)', open], ['', open],
@@ -71,11 +71,11 @@ test('knows which lines a browser build compiles', () => {
 test('an import the browser build leaves out doesn’t stop it', () => {
   project()
   const guarded = (condition: string, module: string) => `#if ${condition}\nimport ${module}\n#endif`
-  write('App/Extra.swift', [guarded('!os(WASI)', 'CoreBluetooth'), guarded('os(macOS)', 'AppKit'), guarded('canImport(CarPlay)', 'CarPlay'), guarded('DEMO', 'Sparkle')].join('\n'))
+  write('App/Extra.swift', [guarded('!os(WASI)', 'CoreBluetooth'), guarded('os(macOS)', 'AppKit'), guarded('canImport(CarKey)', 'CarKey'), guarded('DEMO', 'Sparkle')].join('\n'))
   expect(inspect(folder)).toMatchObject({ missing: [], imports: ['Sparkle', 'SwiftUI'] })
   expect(() => checkCode(inspect(folder), config())).not.toThrow()
-  write('App/Extra.swift', guarded('os(iOS)', 'CarPlay'))
-  expect(inspect(folder).missing).toEqual([{ module: 'CarPlay', places: [{ file: 'App/Extra.swift', line: 2 }] }])
+  write('App/Extra.swift', guarded('os(iOS)', 'CarKey'))
+  expect(inspect(folder).missing).toEqual([{ module: 'CarKey', places: [{ file: 'App/Extra.swift', line: 2 }] }])
 })
 
 test('follows a local package to the packages and targets it needs', async () => {
@@ -106,16 +106,16 @@ test('believes SwiftPM about a package that can’t be read as text', async () =
     { defaultLocalization: 'de', targets: { Kit: { dependencies: [{ target: ['Core', null] }] }, Core: {} } })
   write('Kit/Sources/Kit/Kit.swift')
   write('Kit/Sources/Core/Core.swift')
-  write('App/Main.swift', 'import Kit\nimport Core\nimport CarPlay\n')
+  write('App/Main.swift', 'import Kit\nimport Core\nimport CarKey\n')
   const report = inspect(folder)
   expect(report.unsure).toEqual(['Kit'])
-  expect(report.missing.map(one => one.module)).toEqual(['CarPlay', 'Core'])
+  expect(report.missing.map(one => one.module)).toEqual(['CarKey', 'Core'])
   expect(print(report)).toContain('a build finds out more:\n    Kit')
   const modules = await modulesFor(report, new Map(), swift())
   expect(modules.find(module => module.name === 'Kit')!.defaultLocalization).toBe('de')
   const missing = (some?: typeof modules) => { try { checkCode(report, config(), some); return '' } catch (error) { return (error as Error).message } }
   expect(missing()).toContain('Core')
-  expect(missing(modules)).toBe('The app uses frameworks with no browser version yet:\n  CarPlay\n    App/Main.swift:3')
+  expect(missing(modules)).toBe('The app uses frameworks with no browser version yet:\n  CarKey\n    App/Main.swift:3')
 })
 
 test('isn’t sure about a library whose targets aren’t written out', () => {
@@ -155,10 +155,10 @@ test('code in a local package that isn’t Swift can be left out', async () => {
 
 test('says that a framework target of the project is not Apple’s', () => {
   project({ targets: 'F', objects: 'F = {isa = PBXNativeTarget; name = "My Kit"; productType = "com.apple.product-type.framework"; };' })
-  write('App/Main.swift', 'import My_Kit\nimport CarPlay\n')
+  write('App/Main.swift', 'import My_Kit\nimport CarKey\n')
   const report = inspect(folder)
   expect(report.missing).toEqual([
-    { module: 'CarPlay', places: [{ file: 'App/Main.swift', line: 2 }] }, { module: 'My_Kit', places: [{ file: 'App/Main.swift', line: 1 }], inProject: true },
+    { module: 'CarKey', places: [{ file: 'App/Main.swift', line: 2 }] }, { module: 'My_Kit', places: [{ file: 'App/Main.swift', line: 1 }], inProject: true },
   ])
   const words = 'targets of this project can’t be built yet. Move their code into a local Swift package:\n  My_Kit\n    App/Main.swift:1'
   expect(print(report)).toContain(words)

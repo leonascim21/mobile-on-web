@@ -3,7 +3,7 @@ import { basename, extname, join, relative, resolve } from 'node:path'
 import { home } from '../home.ts'
 import type { Report } from '../inspect.ts'
 import { builtName, isInterface } from '../interface.ts'
-import { available, shims, simulated } from '../runtime.ts'
+import { available, ours, shims } from '../runtime.ts'
 import { blank, importedModule } from '../swift.ts'
 import type { Pin } from '../xcode/pins.ts'
 import { moduleNameOf } from '../xcode/settings.ts'
@@ -277,9 +277,9 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
     const files = new Map(filesUnder(folder).map(file => [relative(folder, file), read(file)]))
     const imports = name === 'WebLibc' ? [] : importsOf(files.values())
     standIns.set(name, { name, files, imports, resources: [], settings: name === 'WebLibc' ? [] : ['.swiftLanguageMode(.v6)'] })
-    imports.filter(one => simulated.has(one)).forEach(addStandIn)
+    imports.filter(one => ours.has(one)).forEach(addStandIn)
   }
-  all.filter(module => module.platform !== 'computer').flatMap(module => module.imports).filter(name => simulated.has(name)).sort().forEach(addStandIn)
+  all.filter(module => module.platform !== 'computer').flatMap(module => module.imports).filter(name => ours.has(name)).sort().forEach(addStandIn)
   addStandIn('WebLibc')
 
   const inPage = all.filter(module => module.kind !== 'c' && module.kind !== 'macro' && module.platform !== 'computer')

@@ -42,19 +42,26 @@ test('reads Debug settings on top of the project’s', () => {
 
 test('points at what a browser doesn’t have', () => {
   writeFileSync(join(copy(), 'Todo/Extra.swift'), [
-    '// import Commented', 'let text = "import Quoted"', '@preconcurrency import RoomPlan', 'import struct CarPlay.CPAlertAction',
+    '// import Commented', 'let text = "import Quoted"', '@preconcurrency import RoomPlan', 'import struct CarKey.CarKeyRemoteControl',
     'class Old: NSObject { @objc func tap() { NSClassFromString("A"); go(#selector(tap)) } }', 'let apiKey = "abcdef0123456789"', '// let apiKey = "abcdef0123456789"',
     '@objc func fine() { go(#selector(fine)) }',
   ].join('\n'))
   const report = inspect(folder)
   const at = (line: number) => ({ file: 'Todo/Extra.swift', line })
   expect(report.missing).toEqual([
-    { module: 'CarPlay', places: [at(4)] }, { module: 'RoomPlan', places: [at(3)] },
+    { module: 'CarKey', places: [at(4)] }, { module: 'RoomPlan', places: [at(3)] },
   ])
   expect(report.objectiveC).toEqual([at(5)])
   expect(report.secrets).toEqual([{ ...at(6), what: 'possible secret' }])
   expect(print(report)).toContain('RoomPlan\n    Todo/Extra.swift:3')
   expect(print(report)).not.toContain('abcdef')
+})
+
+test('doesn’t call what works simulated', () => {
+  writeFileSync(join(copy(), 'Todo/Extra.swift'), 'import GameplayKit\nimport CoreBluetooth')
+  const text = print(inspect(folder))
+  expect(text).toMatch(/Has a browser version: .*GameplayKit/)
+  expect(text).toMatch(/Simulated, because a browser can’t do it: CoreBluetooth$/m)
 })
 
 test('reads projects that list every file', () => {

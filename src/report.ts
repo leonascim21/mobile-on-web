@@ -97,7 +97,7 @@ export function reportFor({ name, report, config, simulated, cut = [], lost, byt
     ...cut.map(place => `A number in \`${place}\` doesn’t fit in a browser’s \`Int\` and is a smaller one. \`Int64\` holds it.`),
     ...lost,
     'Icons are similar ones from Lucide. Text has a font close to Apple’s where the visitor’s browser can’t use Apple’s own.',
-    'Vibration, widgets, notifications and work in the background don’t happen.',
+    'Vibration, widgets, push notifications and work in the background don’t happen. Notifications the app schedules itself come only while the demo is open.',
   ]))
   if (config.arguments.length) lines.push('', `It starts with \`${config.arguments.join(' ')}\`. Add \`?args=…\` to the address to start another way.`)
   if (languages.length > 1) {

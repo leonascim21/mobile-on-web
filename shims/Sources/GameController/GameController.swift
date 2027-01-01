@@ -48,7 +48,7 @@ open class GCController: NSObject, GCDevice {
     public nonisolated(unsafe) static var shouldMonitorBackgroundEvents = false
 
     /// Finds nothing, and says so a moment later.
-    open class func startWirelessControllerDiscovery(completionHandler: (@Sendable () -> Void)? = nil) {
+    @preconcurrency open class func startWirelessControllerDiscovery(completionHandler: (@Sendable () -> Void)? = nil) {
         guard let completionHandler else { return }
         DispatchQueue.main.async { completionHandler() }
     }

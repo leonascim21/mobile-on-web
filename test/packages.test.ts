@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { apple } from '../src/apple.ts'
 import { checkCode, notThere, pinsIn, takenNames } from '../src/build.ts'
 import { sqliteFor } from '../src/generate/c.ts'
 import { type Gone, modulesFor } from '../src/generate/modules.ts'
@@ -13,6 +14,7 @@ import { asOnMac, asOnPhone, asOnWeb } from '../src/generate/source.ts'
 import { choosePins } from '../src/generate/web.ts'
 import { describe, inspect } from '../src/inspect.ts'
 import { notices, reportFor } from '../src/report.ts'
+import { ours, working } from '../src/runtime.ts'
 import { findResolved, identityOf, publicUrl, readPins } from '../src/xcode/pins.ts'
 import { requirementOf } from '../src/xcode/project.ts'
 
@@ -119,7 +121,7 @@ test('builds a package at its commit, with what it needs from others', async () 
   const core = packageOnWeb('Core', { 'Sources/Core/Core.swift': 'public let a = 1\n', 'Sources/Extra/Extra.swift': '', LICENSE: 'Free' },
     { targets: { Core: { settings: [{ tool: 'swift', kind: { enableUpcomingFeature: { _0: 'MemberImportVisibility' } } }] }, Extra: {} }, products: { Core: ['Core'], Extra: ['Extra'] }, traits: [{ name: 'default', enabledTraits: [] }, { name: 'Fast', enabledTraits: ['Faster'] }, { name: 'Faster', enabledTraits: [] }] })
   const kit = packageOnWeb('Kit', {
-    'Sources/Kit/Kit.swift': 'import Core\nimport CarPlay\n', 'Sources/Kit/Kit.docc/Snippet.swift': 'nothing', 'Sources/Kit/de.lproj/Kit.strings': '"a" = "b";', 'Sources/Kit/Look.metal': '', 'Tests/KitTests/T.swift': '',
+    'Sources/Kit/Kit.swift': 'import Core\nimport CarKey\n', 'Sources/Kit/Kit.docc/Snippet.swift': 'nothing', 'Sources/Kit/de.lproj/Kit.strings': '"a" = "b";', 'Sources/Kit/Look.metal': '', 'Tests/KitTests/T.swift': '',
   }, {
     needs: [{ url: webUrl('Core'), traits: ['Fast'], name: 'TheCore' }, { url: webUrl('Gone') }], settings: { defaultLocalization: 'de' },
     targets: {
@@ -146,7 +148,7 @@ test('builds a package at its commit, with what it needs from others', async () 
   expect(text).toContain('packageAccess: false')
   expect(text).toContain('.unsafeFlags(["-package-name", "kit"])')
 
-  expect(() => checkCode(report, config, modules)).toThrow('Packages the app uses need what has no browser version yet:\n  CarPlay\n    _packages/kit/Sources/Kit/Kit.swift:2')
+  expect(() => checkCode(report, config, modules)).toThrow('Packages the app uses need what has no browser version yet:\n  CarKey\n    _packages/kit/Sources/Kit/Kit.swift:2')
   const replaced = await collect(report, { '_packages/kit/Sources/Kit/Kit.swift': write('Kit.swift', 'import Core\n') })
   expect(() => checkCode(report, config, replaced)).not.toThrow()
 
@@ -204,6 +206,11 @@ test('has stand-ins for what an app reports to Firebase', async () => {
   }
   expect(await names('import FirebaseAnalytics\n')).toEqual(['FirebaseAnalytics', 'FirebaseCore', 'FirebaseCrashlytics'])
   expect(await names('import Firebase\n')).toEqual(['FirebaseAnalytics', 'FirebaseCore', 'FirebaseCrashlytics', 'Firebase', 'FirebaseMessaging', 'FirebaseRemoteConfig'])
+})
+
+test('knows each framework it has a stand-in for', () => {
+  for (const name of working) expect(ours.has(name), name).toBe(true)
+  for (const name of ours) if (!name.startsWith('_')) expect(apple.has(name), name).toBe(true)
 })
 
 test('reads a manifest as a Mac does', () => {

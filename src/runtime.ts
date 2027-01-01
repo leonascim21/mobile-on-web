@@ -17,10 +17,19 @@ export const runtime: RuntimeLock = JSON.parse(readFileSync(new URL('../runtime.
 
 /** Modules that come with the Swift compiler. */
 const standard = ['Swift', 'Observation', 'Synchronization', 'RegexBuilder', '_Concurrency', '_StringProcessing']
-/** Our own Swift files: stand-ins for frameworks a browser can't have. */
+/** Our own Swift files, for what neither the compiler nor swiftui-web has. */
 export const shims = fileURLToPath(new URL('../shims', import.meta.url))
-export const simulated = new Set(readdirSync(join(shims, 'Sources')).filter(name => name !== 'WebLibc'))
-export const available = new Set([...standard, ...Object.values(runtime.modules).flat(), ...simulated])
+export const ours = new Set(readdirSync(join(shims, 'Sources')).filter(name => name !== 'WebLibc'))
+export const available = new Set([...standard, ...Object.values(runtime.modules).flat(), ...ours])
+
+/**
+ * Those of ours that really do in a browser what the original does. Everything else of ours only pretends, such as a Bluetooth
+ * where no device is ever near, and a report says so.
+ */
+export const working = new Set([
+  'CoreLocationUI', 'DeveloperToolsSupport', 'GameplayKit', 'GeoToolbox', 'QuickLookThumbnailing', 'Spatial', 'SwiftUICore',
+])
+export const simulated = new Set([...ours].filter(name => !working.has(name)))
 
 /** What we add to swiftui-web. */
 export const patch = new URL('../patches/swiftui-web.patch', import.meta.url)

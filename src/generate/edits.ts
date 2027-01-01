@@ -57,8 +57,6 @@ public extension PurchasesDelegate {
   ],
   // These are about what an extension declares, which only Objective-C lets a class change.
   kingfisher: [
-    // A live photo needs the Photos library, which a browser has none of.
-    { file: 'PHLivePhotoView+Kingfisher.swift', from: /#if os\(watchOS\)/, to: '#if true' },
     { file: 'ImageView+Kingfisher.swift', from: /func shouldPreloadAllAnimation\(\) -> Bool \{ return true \}/, to: 'func shouldPreloadAllAnimation() -> Bool { return !(self is AnimatedImageView) }' },
     { file: 'AnimatedImageView.swift', from: /override func shouldPreloadAllAnimation\(\) -> Bool \{\s*return false\s*\}/, to: '' },
   ],
@@ -411,6 +409,7 @@ const fromClass: Record<string, string> = {
   UITableViewCell: 'init(style: UITableViewCell.CellStyle, reuseIdentifier: String?)', UITableViewHeaderFooterView: 'init(reuseIdentifier: String?)',
   UICollectionReusableView: 'init(frame: CGRect)', UICollectionViewCell: 'init(frame: CGRect)', UICollectionViewListCell: 'init(frame: CGRect)',
   TipUICollectionReusableView: 'init(frame: CGRect)', TipUICollectionViewCell: 'init(frame: CGRect)',
+  UICollectionViewLayoutAttributes: 'init()', UICollectionViewLayoutInvalidationContext: 'init()', UICollectionViewFlowLayoutInvalidationContext: 'init()',
   NSManagedObject: 'init(entity: NSEntityDescription, insertInto context: NSManagedObjectContext?)',
 }
 

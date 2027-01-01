@@ -1,9 +1,9 @@
 /** What an iPhone's own frameworks are called, to tell them from the modules of packages. Mostly the list in swiftui-web's Tools/Coverage/sweep.py. */
 export const apple = new Set(`
-Accelerate Accessibility AccessibilitySupport ActivityKit AddressBook AdSupport AlarmKit AppClip AppIntents AppKit
+Accelerate Accessibility AccessibilitySupport ActivityKit AddressBook AdServices AdSupport AlarmKit AppClip AppIntents AppKit
 AppleArchive ApplicationServices AppTrackingTransparency ARKit AssetsLibrary AudioToolbox AuthenticationServices
 AutomaticAssessmentConfiguration AVFAudio AVFoundation AVKit AVRouting BackgroundTasks BrowserEngineKit CallKit
-CarPlay CFNetwork Charts Cinematic ClassKit ClockKit CloudKit Cocoa ColorSync Combine CommonCrypto Compression
+CarKey CarPlay CFNetwork Charts Cinematic ClassKit ClockKit CloudKit Cocoa ColorSync Combine CommonCrypto Compression
 Contacts ContactsUI CoreAudio CoreAudioKit CoreBluetooth CoreData CoreFoundation CoreGraphics CoreHaptics CoreImage
 CoreLocation CoreLocationUI CoreMedia CoreMIDI CoreML CoreMotion CoreNFC CoreServices CoreSpotlight CoreTelephony
 CoreText CoreTransferable CoreVideo CreateML CryptoKit CryptoTokenKit Darwin DataDetection DeveloperToolsSupport
