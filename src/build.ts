@@ -8,6 +8,7 @@ import { checkOut, swapIn } from './demo.ts'
 import { explain } from './diagnostics.ts'
 import { type Gone, modulesFor, nameInSwift, placeOf, type Source } from './generate/modules.ts'
 import { compiledLines, inSdk, isGiven } from './generate/conditions.ts'
+import { withoutWeights } from './generate/coreml.ts'
 import { manifest, traitsFor, usesRounded } from './generate/package.ts'
 import { asOnPhone, asOnWeb } from './generate/source.ts'
 import { choosePins, type Wanted } from './generate/web.ts'
@@ -252,7 +253,7 @@ async function addResources(report: Report, modules: Source[], work: string, out
   const byTool = new Set(['.xcassets', '.ttf', '.otf', '.ttc', '.lproj'])
   for (const path of report.target.resources) {
     // Those that are read are written again.
-    if (isText.test(path) || /\.xcdatamodeld?$/.test(path)) continue
+    if (isText.test(path) || /\.(?:xcdatamodeld?|mlmodel|mlpackage)$/.test(path)) continue
     const from = join(report.base, path), left = extname(path) === '.lproj' || isTextBundle(path) ? isText : undefined
     // Where two pictures have one name the last one counts, and the script goes by the name of the folder.
     if (byTool.has(extname(path))) copy(from, join(staged, '3-app', path.replaceAll('../', '_up/')), left)
@@ -282,6 +283,7 @@ async function addResources(report: Report, modules: Source[], work: string, out
       },
     })
   }
+  withoutWeights(out)
   // Storyboards and xibs are there as what the browser's UIKit reads.
   for (const name of readdirSync(out, { recursive: true, encoding: 'utf8' })) if (isInterface(name)) rmSync(join(out, name), { recursive: true })
   for (const module of modules) for (const [path, json] of module.interfaces ?? []) {

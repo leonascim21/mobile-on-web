@@ -245,6 +245,7 @@ Some frameworks are simulated, because a browser can't do what they do. Your app
 - MediaToolbox: audio taps get no sound.
 
 **It can't be done in a page**
+- CoreML loads no models. See [Core ML](#known-limits) below.
 
 - ReplayKit doesn't record the screen, and VideoToolbox doesn't encode or decode video.
 - MetalPerformanceShaders finds no Metal device.
@@ -306,6 +307,12 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 - There is no SQLite, so a filled `.sqlite` file that comes with the app can't be opened. To show a demo with something in it, let the app add sample data when its store is empty, for example behind a launch argument.
 - A fetched results controller can make sections from a property of the model, but not from one your class computes: then everything is in one section without a name.
 - The limits a model can set for a value, such as the smallest or biggest, aren't checked.
+
+**Core ML**
+
+- Your `.mlmodel` and `.mlpackage` files are read, and your app gets the same Swift classes Xcode writes for them, also in packages. The models themselves aren't in the demo, because a browser can't run them. `REPORT.md` names each one. Only a model in a folder that the app or a package takes along as it is stays there as a file.
+- Loading a model fails with an error, also through Vision, and your app does what it does when a model can't be loaded. An app that loads its model with `try!` stops there. Handle the error, or swap that file under `overrides`.
+- Multi arrays, shaped arrays, tensors and feature values work.
 
 **Games and 3D scenes**
 

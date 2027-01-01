@@ -17,6 +17,7 @@ import { notices, reportFor } from '../src/report.ts'
 import { ours, working } from '../src/runtime.ts'
 import { findResolved, identityOf, publicUrl, readPins } from '../src/xcode/pins.ts'
 import { requirementOf } from '../src/xcode/project.ts'
+import { double, model } from './mlmodel.ts'
 
 let folder: string
 beforeEach(() => {
@@ -419,4 +420,16 @@ test('names the file when the versions can’t be read', () => {
 test('has a WebSocket package use the browser’s sockets', () => {
   const line = '        if #available(macOS 10.15, iOS 13.0, watchOS 6.0, tvOS 13.0, *), !useCustomEngine {'
   expect(edited('starscream', '/a/Sources/Starscream/WebSocket.swift', line)).toBe(line.replace(', !useCustomEngine', ''))
+})
+
+test('takes a package’s Core ML models, but leaves those it only copies', async () => {
+  const area = model({ inputs: [[double, 'area']], outputs: [[double, 'price']] }).toString('latin1')
+  const kit = packageOnWeb('Kit', {
+    'Sources/Kit/A.swift': 'import CoreML\n', 'Sources/Kit/Models/House.mlmodel': area, 'Sources/Kit/Raw/Kept.mlmodel': area, 'Sources/Kit/Raw/Done.mlmodelc/metadata.json': '[]',
+  }, { targets: { Kit: { resources: [{ path: 'Models', rule: { process: {} } }, { path: 'Raw', rule: { copy: {} } }] } } })
+  const module = (await collect(app({ Kit: 'Kit' }, [kit], 'import Kit\n'))).find(one => one.name === 'Kit')!, at = '_packages/kit/Sources/Kit/'
+  expect([...module.files.keys()].filter(name => !/\.swift$/.test(name)).sort()).toEqual(['MobileOnWeb/CoreML/House.mlmodelc/model.json', `${at}Raw/Done.mlmodelc/metadata.json`, `${at}Raw/Kept.mlmodel`])
+  expect(module.files.get('MobileOnWeb/CoreML/House.swift')).toContain('Bundle.module')
+  expect(module.resources).toEqual([`.copy("${at}Raw")`, '.copy("MobileOnWeb/CoreML/House.mlmodelc")'])
+  expect(module.lost!.map(line => line.slice(0, 65))).toEqual([expect.stringContaining('House.mlmodel'), expect.stringContaining('Done.mlmodelc')])
 })

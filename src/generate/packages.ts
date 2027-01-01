@@ -187,7 +187,7 @@ export class Packages {
 }
 
 /** Folders that count as one file, so nothing in them is code of the target. */
-const closed = new Set(['.docc', '.playground', '.xcassets', '.xcdatamodeld', '.xcdatamodel', '.xcmappingmodel', '.xcodeproj', '.bundle', '.xcframework'])
+const closed = new Set(['.docc', '.playground', '.xcassets', '.xcdatamodeld', '.xcdatamodel', '.xcmappingmodel', '.mlpackage', '.mlmodelc', '.xcodeproj', '.bundle', '.xcframework'])
 
 /** Every file under a folder, also behind links, sorted. */
 export function filesUnder(folder: string): string[] {

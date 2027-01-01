@@ -69,11 +69,11 @@ function classesIn(files: Files, flags: Set<string>, others: Set<string>): Map<s
 }
 
 /** A text as Swift writes it. */
-const literal = (text: string) => `"${text.replace(/[\\"]/g, '\\$&').replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, letter => `\\u{${letter.codePointAt(0)!.toString(16)}}`)}"`
+export const literal = (text: string) => `"${text.replace(/[\\"]/g, '\\$&').replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, letter => `\\u{${letter.codePointAt(0)!.toString(16)}}`)}"`
 const reserved = new Set(('associatedtype class deinit enum extension fileprivate func import init inout internal let open operator private protocol public rethrows static struct subscript typealias var '
   + 'break case continue default defer do else fallthrough for guard if in repeat return switch where while as catch false is nil super self Self throw throws true try').split(' '))
 const isName = (text: string) => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(text)
-const identifier = (name: string) => (reserved.has(name) ? `\`${name}\`` : name)
+export const identifier = (name: string) => (reserved.has(name) ? `\`${name}\`` : name)
 const capital = (name: string) => name[0]!.toUpperCase() + name.slice(1)
 /** As the browser's Core Data looks for it. */
 const plain = (name: string) => [...name].map(letter => (/[\p{L}\p{N}_]/u.test(letter) ? letter : '_')).join('')

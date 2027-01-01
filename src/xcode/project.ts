@@ -43,7 +43,7 @@ export function requirementOf(requirement: Dict): string {
 }
 
 /** Folders Xcode treats as one file. */
-const bundles = new Set(['.xcassets', '.xcdatamodeld', '.xcdatamodel', '.xcmappingmodel', '.momd', '.bundle', '.scnassets', '.lproj', '.icon'])
+const bundles = new Set(['.xcassets', '.xcdatamodeld', '.xcdatamodel', '.xcmappingmodel', '.momd', '.mlpackage', '.mlmodelc', '.bundle', '.scnassets', '.lproj', '.icon'])
 export const compiled = new Set(['.swift', '.m', '.mm', '.c', '.cpp', '.metal'])
 const ignored = new Set(['.h', '.entitlements', '.xcconfig'])
 

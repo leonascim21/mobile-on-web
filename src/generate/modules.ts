@@ -15,6 +15,7 @@ import { asOnPhone, asOnWeb } from './source.ts'
 import { withOptionalRequirements } from './optional.ts'
 import { bringTexts } from './texts.ts'
 import { withDataModels } from './coredata.ts'
+import { withCoreML } from './coreml.ts'
 import { cPartsOf, missingLibrary, sqliteFor } from './c.ts'
 import { applies, type Module, settingsFromPackage, settingsFromXcode } from './package.ts'
 import type { Wanted } from './web.ts'
@@ -33,7 +34,9 @@ export interface Source extends Module {
   interfaces?: Map<string, string>
   /** Its data models made in Xcode: where they are on this computer, by their place. */
   dataModels?: Map<string, string>
-  /** What the site has in the place of the app's compiled data models. */
+  /** Its Core ML models, in the same way. */
+  models?: Map<string, string>
+  /** What the site has in the place of the app's compiled data models and Core ML models. */
   compiledModels?: Map<string, string>
 }
 
@@ -153,6 +156,14 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
       if (model) dataModels.set(inPackage(model), model)
       return !model
     })
+    const models = new Map<string, string>()
+    // What a package only copies stays as it is, also on an iPhone.
+    for (const one of resources) one.files = one.files.filter(file => {
+      const model = /^.*?\.(?:mlmodelc?|mlpackage)(?=\/|$)/.exec(file)?.[0]
+      if (!model || one.rule === 'copy' && !model.endsWith('c')) return true
+      models.set(inPackage(model), model)
+      return model.endsWith('c')
+    })
     const kept = code.filter(file => !leftOut.has(inPackage(file)))
     const isSwift = code.some(file => extname(file) === '.swift') || !code.length && !headers.length
     const files = new Map<string, string | Uint8Array>()
@@ -182,7 +193,7 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
     for (const one of resources) for (const file of one.files) files.set(inPackage(file), readFileSync(file))
     const { dump } = owner
     const module: Source & { owner: Package } = {
-      ...shared, kind: isMacro ? 'macro' : c ? 'c' : 'swift', files, ...(c ? { c } : {}), dataModels,
+      ...shared, kind: isMacro ? 'macro' : c ? 'c' : 'swift', files, ...(c ? { c } : {}), dataModels, models,
       resources: resources.filter(one => one.files.length).map(({ path, rule }) => `.${rule}(${JSON.stringify(inPackage(path))})`),
       defaultLocalization: dump.defaultLocalization ?? undefined,
       settings: c ? [] : settingsFromPackage(found.settings, Number.parseInt(dump.toolsVersion._version), dump.swiftLanguageVersions, owner.traits),
@@ -268,8 +279,10 @@ export async function modulesFor(report: Report, overrides: Map<string, string |
     },
   ]
   all.at(-1)!.dataModels = new Map(target.resources.filter(path => /\.xcdatamodeld?$/.test(path)).map(path => [placeOf(join(base, path), base), join(base, path)]))
+  all.at(-1)!.models = new Map(target.resources.filter(path => /\.(?:mlmodelc?|mlpackage)$/.test(path)).map(path => [placeOf(join(base, path), base), join(base, path)]))
   const own = new Set(all.map(module => module.name))
   for (const module of all) withDataModels(module, own)
+  for (const module of all) withCoreML(module, module.isApp ? target.settings.COREML_CODEGEN_LANGUAGE : undefined)
   const standIns = new Map<string, Source>()
   const addStandIn = (name: string) => {
     if (standIns.has(name) || own.has(name)) return
