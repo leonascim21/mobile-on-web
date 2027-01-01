@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
+import { isWithin } from '../paths.ts'
 import { type Element, readXML } from '../xml.ts'
 
 export interface Attribute {
@@ -105,10 +106,11 @@ function readEntity(element: Element, file: string): Entity {
   }
 }
 
-function readVersion(folder: string): Version {
+function readVersion(folder: string, whole?: string): Version {
   const file = join(folder, 'contents')
   // Until 2011 Xcode kept a model in files of its own format.
   if (!existsSync(file)) throw new Error(existsSync(join(folder, 'elements')) ? `${basename(folder)} is in the format of an old Xcode. Open it once in a newer one, so that it is saved again` : `${basename(folder)} has no contents`)
+  if (whole && !isWithin(file, whole)) throw new Error(`${basename(folder)} leads to a file that isn’t its own`)
   const model = readXML(readFileSync(file, 'utf8'), `${basename(folder)}/contents`)
   if (model.name !== 'model') throw new Error(`${basename(folder)}/contents is no data model`)
   return {
@@ -118,10 +120,10 @@ function readVersion(folder: string): Version {
   }
 }
 
-/** Reads a data model made in Xcode: an `.xcdatamodeld` with its versions, or a bare `.xcdatamodel`. */
-export function readDataModel(path: string): DataModel {
+/** Reads a data model made in Xcode: an `.xcdatamodeld` with its versions, or a bare `.xcdatamodel`. Nothing of it is from outside of `whole`, the folder of a package or pod. */
+export function readDataModel(path: string, whole?: string): DataModel {
   if (extname(path) === '.xcdatamodel') {
-    const only = readVersion(path)
+    const only = readVersion(path, whole)
     return { name: only.name, current: only.name, versions: [only], isBare: true }
   }
   const folders = readdirSync(path).filter(name => extname(name) === '.xcdatamodel').sort((a, b) => compare(basename(a, '.xcdatamodel'), basename(b, '.xcdatamodel')))
@@ -129,10 +131,10 @@ export function readDataModel(path: string): DataModel {
   // Only this file, which Finder doesn't show, says which one counts. Xcode writes it from the second version on.
   const note = join(path, '.xccurrentversion')
   let current: string | undefined
-  if (existsSync(note)) {
+  if (existsSync(note) && (!whole || isWithin(note, whole))) {
     const [, name] = /<key>_XCCurrentVersionName<\/key>\s*<string>([^<]*)<\/string>/.exec(readFileSync(note, 'utf8')) ?? []
     current = name && readXML(`<name>${name}</name>`, note).text
   }
   if (!current || !folders.includes(current)) current = folders.at(-1)!
-  return { name: basename(path, '.xcdatamodeld'), current: basename(current, '.xcdatamodel'), versions: folders.map(name => readVersion(join(path, name))) }
+  return { name: basename(path, '.xcdatamodeld'), current: basename(current, '.xcdatamodel'), versions: folders.map(name => readVersion(join(path, name), whole)) }
 }

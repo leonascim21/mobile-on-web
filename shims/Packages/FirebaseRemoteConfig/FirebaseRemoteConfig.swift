@@ -28,7 +28,7 @@ public final class ConfigUpdateListenerRegistration: NSObject {
     public func remove() {}
 }
 
-public final class RemoteConfigValue: NSObject, @unchecked Sendable {
+public final class RemoteConfigValue: NSObject, _SelfCopying, @unchecked Sendable {
     public let source: RemoteConfigSource
     public let stringValue: String
 

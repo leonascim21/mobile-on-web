@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util'
 import { build } from './build.ts'
 import { readConfig } from './config.ts'
 import { pageOf } from './demo.ts'
-import { describe, inspect } from './inspect.ts'
+import { asJson, describe, inspect } from './inspect.ts'
 import { serve } from './preview.ts'
 import { setup } from './setup.ts'
 
@@ -37,8 +37,7 @@ try {
   else if (command === 'setup') await setup({ yes: values.yes })
   else if (command === 'inspect') {
     const report = inspect(folder, values.target ?? readConfig(folder, values.config).target)
-    // Build settings can have keys in them, and a report gets passed on.
-    console.log(values.json ? JSON.stringify(report, (key, value) => key === 'settings' ? undefined : value, 2) : describe(report))
+    console.log(values.json ? asJson(report) : describe(report))
   } else if (command === 'build') {
     const { check } = await build(folder, values)
     // The files are there to look into, but a script shouldn't publish them.

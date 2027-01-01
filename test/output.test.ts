@@ -72,13 +72,13 @@ test('names what can’t be compiled, and builds without it when told to', () =>
   expect(() => checkCode(report, { ...config, overrides: new Map([['Todo/Shaders.metal', 'other.swift']]) })).toThrow('Todo/Shaders.metal')
   expect(() => checkCode(report, { ...config, overrides: new Map([['./Todo/Shaders.metal', null]]) })).not.toThrow()
 
-  const text = reportFor({ name: 'Todo', report, config, simulated: ['CoreBluetooth', 'MessageUI'], lost: ['`map` is missing: why.'], bytes: 1, wasm: new Uint8Array(1), fast: false })
+  const text = reportFor({ name: 'Todo', report, config, simulated: ['CoreBluetooth', 'MessageUI'], rewritten: ['Toast'], lost: ['`map` is missing: why.'], bytes: 1, wasm: new Uint8Array(1), fast: false })
   expect(text).toMatch(/^# Todo on the web\n/)
   expect(text).toContain('- What is in `Todo/Old.xcmappingmodel` is missing')
   // The build says why.
   expect(text).not.toContain('Row.xib')
   expect(text).toContain('- `map` is missing: why.')
-  expect(text).toContain('- CoreBluetooth is simulated.\n- MessageUI is simulated.\n')
+  expect(text).toContain('- CoreBluetooth is simulated.\n- MessageUI is simulated.\n- Toast works, but is a version made for the browser, so details can differ.\n')
   expect(text).toContain('Not checked, because Chrome wasn’t found.')
 })
 

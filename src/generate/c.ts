@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
+import { blank } from '../swift.ts'
 import { applies } from './package.ts'
 import type { DumpedTarget, Package } from './packages.ts'
 
@@ -74,6 +75,26 @@ export function cPartsOf(owner: Package, target: DumpedTarget, folder: string, f
     ...(hasPublic ? { publicHeaders: place(publicFolder) } : {}), settings, flags, libraries,
     cxxFlags: isCxx && standard ? [`-std=${standard}`] : [],
   }
+}
+
+/** The functions that a C header has whole, and not only says that there are. */
+export function functionsIn(header: string): string[] {
+  const code = blank(header).replace(/^[ \t]*#(?:.*\\\r?\n)*.*$/gm, '').replace(/\bextern\s*"[^"]*"\s*\{/g, ''), found = new Set<string>()
+  // What stands outside of all brackets, since the last thing that ended.
+  let head = '', braces = 0, round = 0
+  for (const letter of code) {
+    if (letter === '}') { braces = Math.max(0, braces - 1); head = '' } else if (letter === '{') {
+      if (!braces++) for (const [, name] of head.matchAll(/\b([A-Za-z_]\w*)\s*\(/g)) found.add(name!)
+      head = ''
+    } else if (braces) continue
+    else if (letter === ';') head = ''
+    else {
+      if (letter === ')') round = Math.max(0, round - 1)
+      if (!round) head += letter
+      if (letter === '(') round++
+    }
+  }
+  return [...found]
 }
 
 /** A library of Apple's SDK that C code needs and a browser has no C version of. */

@@ -1,5 +1,6 @@
 import { blank } from '../swift.ts'
 import { endOf, partsAt } from './edits.ts'
+import { withErrors } from './errors.ts'
 import { classBound } from './optional.ts'
 
 /**
@@ -23,7 +24,7 @@ export function asOnMac(original: string): string {
 }
 
 function answered(original: string, onPhone: boolean): string {
-  const source = withoutObjectiveC(original)
+  const source = withErrors(withoutObjectiveC(withoutOtherPlaces(original)))
   const masked = blank(source).split('\n'), hasDarwin = masked.some(line => /^\s*(?:@\w+\s+)*(?:\w+\s+)?import\s+(?:\w+\s+)?Darwin\b/.test(line))
   const result = source.split('\n').map((line, index) => {
     const code = masked[index]!
@@ -73,6 +74,16 @@ function answered(original: string, onPhone: boolean): string {
   // last, where no line moves.
   const needsFoundation = masked.some(line => /^\s*(?:@\w+\s+)*(?:\w+\s+)?import\s+UIKit\b|\bas[?!]?\s+NSError\b|(?<![.\w])Foundation\./.test(line) || !hasDarwin && /(?<![.\w])Darwin\.(?=[a-z_])/.test(line))
   return needsFoundation && !masked.some(line => /^\s*(?:@\w+\s+)*(?:\w+\s+)?import\s+Foundation\b/.test(line)) ? `${result}\nimport Foundation\n` : result
+}
+
+/**
+ * Takes out what gives code the place of another file. The compiler's messages are then about the files that are there, which
+ * a build looks at to repair a calculation, and never about one that somebody else's code names.
+ */
+const withoutOtherPlaces = (source: string): string => {
+  if (!source.includes('#sourceLocation')) return source
+  const code = blank(source)
+  return [...code.matchAll(/#sourceLocation\b\s*(?:\([^()]*\))?/g)].reduce((text, { index, 0: { length } }) => text.slice(0, index) + text.slice(index, index + length).replace(/[^\n]/g, ' ') + text.slice(index + length), source)
 }
 
 /**

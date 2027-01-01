@@ -13,9 +13,59 @@ import { bringConversions, bringMore, modulesFor } from '../src/generate/modules
 import { importsOf, placeOf } from '../src/generate/modules.ts'
 import { bringTexts } from '../src/generate/texts.ts'
 import { manifest, settingsFromPackage, settingsFromXcode, traitsFor, usesRounded } from '../src/generate/package.ts'
+import { withErrors } from '../src/generate/errors.ts'
 import { asOnPhone, withoutOutlets } from '../src/generate/source.ts'
 import { overflowsIn, widen } from '../src/generate/wide.ts'
 import { describe, inspect } from '../src/inspect.ts'
+
+test('finds the NSError in a Swift error', () => {
+  const same = (source: string) => expect(withErrors(source)).toBe(source)
+  expect(withErrors('do { try a() } catch let error as NSError {\n  b(error)\n}')).toBe('do { try a() } catch let error { let error = error as NSError;\n  b(error)\n}')
+  expect(withErrors('catch let e as NSError where e.code == 1\n  || e.code == 2 {')).toBe('catch let e where ({ (e: NSError) -> Bool in e.code == 1\n  || e.code == 2 }(e as NSError)) { let e = e as NSError;')
+  expect(withErrors('catch let error as NSError {\n  let error = A(error)\n}')).toBe('catch let error { let error = error as NSError; do {\n  let error = A(error)\n} }')
+  expect(withErrors('catch _ as NSError {}')).toBe('catch _ {}')
+  expect(withErrors('if let e = error as? NSError {}\nlet code = (error as? NSError)?.code, all = a as! NSError')).toBe('if let e = error as? any Swift.Error as NSError? {}\nlet code = (error as? any Swift.Error as NSError?)?.code, all = a as! any Swift.Error as NSError')
+  expect(withErrors('switch a {\ncase .failure(let e as NSError):\n  b(e)\ndefault: break\n}')).toBe('switch a {\ncase .failure(let e as any Swift.Error): let e = e as NSError;\n  b(e)\ndefault: break\n}')
+  expect(withErrors('switch a {\ncase let .b(e as NSError) where e.code == 1: return 1\n}')).toBe('switch a {\ncase let .b(e as any Swift.Error) where ({ (e: NSError) -> Bool in e.code == 1 }(e as NSError)): let e = e as NSError; return 1\n}')
+  // `nil` and what is no error at all aren't taken for one.
+  expect(withErrors('switch (a, b) {\ncase (_, let e as NSError): c(e)\ncase (let d?, nil): c(d)\ndefault: break\n}')).toContain('case (_, let e as any Swift.Error): let e = e as NSError; c(e)')
+  // Only one expression can be there.
+  expect(withErrors('let code = switch a { case .b(let e as NSError): e.code; default: 0 }')).toBe('let code = switch a { case .b(let e as any Swift.Error): (e as NSError).code; default: 0 }')
+  expect(withErrors('a.map { switch $0 { case .b(let e as NSError): f(e: e, c ? e : nil); default: nil } }')).toContain('f(e: (e as NSError), c ? (e as NSError) : nil)')
+  expect(withErrors('a { b in switch b {\ncase .b(let e as NSError):\n  c(e)\n  d(e)\ndefault: break } }')).toContain(': let e = e as NSError;\n  c(e)\n  d(e)\n')
+  // What was declared again has to have room, and where there is none, nothing is changed.
+  for (const line of ['let (a, e) = (1, e.code)', 'let a = 1,\n  e = e.code', 'func e(_ a: Int) {}', 'guard case let .some(e) = b else { return }']) {
+    expect(withErrors(`catch let e as NSError {\n  ${line}\n}`)).toBe(`catch let e { let e = e as NSError; do {\n  ${line}\n} }`)
+    expect(withErrors(`switch a {\ncase .b(let e as NSError):\n  ${line}\n@unknown default: c()\n}`)).toBe(`switch a {\ncase .b(let e as any Swift.Error): let e = e as NSError; do {\n  ${line} }\n@unknown default: c()\n}`)
+  }
+  expect(withErrors('catch let e as NSError { let code = e.code }')).toBe('catch let e { let e = e as NSError; let code = e.code }')
+  // What an `if` declares is for its own braces, and it can be the value. In a function without a result nothing is.
+  expect(withErrors('func t(_ e: Error) -> Int { switch e { case let error as NSError: if let n = error.userInfo["n"] as? Int { n } else { error.code } } }'))
+    .toBe('func t(_ e: Error) -> Int { switch e { case let error as any Swift.Error: if let n = (error as NSError).userInfo["n"] as? Int { n } else { (error as NSError).code } } }')
+  expect(withErrors('var t: (Int, Int) {\n  switch e {\n  case let e as NSError:\n    if let n = e.n, n > 1 {\n      (n, 1)\n    } else {\n      (e.code, 2)\n    }\n  }\n}')).toContain('if let n = (e as NSError).n, n > 1 {\n      (n, 1)\n    } else {\n      ((e as NSError).code, 2)')
+  expect(withErrors('func t(_ e: Error) { switch e { case let e as NSError: if let e = e.n { f(e) } else { g() } } }')).toContain(': let e = e as NSError; do { if let e = e.n { f(e) } else { g() } } }')
+  expect(withErrors('func t() -> (Int, Int) { switch e { case let e as NSError: if let n = e.n { (n, 1) } else { (1, 2) } } }')).not.toContain('let e = e as')
+  expect(withErrors('{ switch a { case .b(let e as NSError): if c { d(e) } } }')).toContain(': let e = e as NSError; if c { d(e) }')
+  same('let code = switch a {\ncase let e as NSError: if let e = e.userInfo["n"] as? Int { e } else { e.code }\n}')
+  same('let keys = switch a { case let e as NSError: e.userInfo.compactMap { e in e.key } }')
+  // Each pattern of a `catch` has a condition of its own, which can have a closure in it.
+  expect(withErrors('catch let e as NSError where e.code == 1, let e as NSError where f(e, 2) { g(e) }'))
+    .toBe('catch let e where ({ (e: NSError) -> Bool in e.code == 1 }(e as NSError)), let e where ({ (e: NSError) -> Bool in f(e, 2) }(e as NSError)) { let e = e as NSError; g(e) }')
+  expect(withErrors('catch let e as NSError where e.a == "x" && [1].contains { $0 == e.code } { g(e) }'))
+    .toBe('catch let e where ({ (e: NSError) -> Bool in e.a == "x" && [1].contains { $0 == e.code } }(e as NSError)) { let e = e as NSError; g(e) }')
+  expect(withErrors('catch let e as NSError where a.filter { $0 == e.code }.isEmpty { g(e) }')).toContain('.isEmpty }(e as NSError)) { let e = e as NSError; g(e) }')
+  same('do {} catch let e as NSError where e.code == 1, A.b(let e as NSError) { g(e) }')
+  // What falls through hands on its names with their types.
+  same('switch a {\ncase .a(let e as NSError): fallthrough\ncase .b(let e): f(e.code)\n}')
+  same('switch a {\ncase .a(let e): g(); fallthrough\ncase .b(let e as NSError): f(e.code)\n}')
+  same('switch a {\ncase .a(let e as NSError): fallthrough\ncase .b(let e as NSError): fallthrough\ncase .c(let e): f(e.code)\n}')
+  expect(withErrors('switch a {\ncase .a(let e as NSError): f(e); fallthrough\ncase .b(let e as NSError): f(e); fallthrough\ndefault: g()\n}').match(/let e = e as NSError;/g)).toHaveLength(2)
+  // The other pattern can have an `NSError` in it already.
+  same('switch a {\ncase .cert(let e as NSError), .native(let e): return e.code\n}')
+  same('let a = error as NSError, b = error as NSError?, c = error as? NSError?')
+  same('enum A: Error {\n  case b, c\n  init(_ d: Any) { if case let e as NSError = d { f(e) } }\n  static var name: String { "" }\n}')
+  same('// catch let error as NSError {\nlet text = "x as? NSError"')
+})
 
 test('compiles the code an iPhone would', () => {
   const same = (source: string) => expect(asOnPhone(source)).toBe(source)
@@ -26,6 +76,8 @@ test('compiles the code an iPhone would', () => {
   expect(asOnPhone('let f = Darwin.open(path) // Darwin.open')).toBe('let f = Foundation.open(path) // Darwin.open\nimport Foundation\n')
   expect(asOnPhone('import SwiftUI\nlet code = (error as NSError).code')).toBe('import SwiftUI\nlet code = (error as NSError).code\nimport Foundation\n')
   same('import Foundation\nlet code = (error as NSError).code')
+  // Messages have to be about the files that are there.
+  expect(asOnPhone('#sourceLocation(\n  file: "/a/b).swift", line: 4)\nlet a = "#sourceLocation()" // #sourceLocation()\n#sourceLocation()\n')).toBe(`${' '.repeat(16)}\n${' '.repeat(31)}\nlet a = "#sourceLocation()" // #sourceLocation()\n${' '.repeat(17)}\n`)
   expect(asOnPhone('import UIKit\nlet now = Locale.current as NSLocale')).toBe('import UIKit\nlet now = Locale.current as NSLocale\nimport Foundation\n')
   same('import SwiftUI // as NSError')
   same('import func Darwin.open\nlet f = Darwin.open(path)')
@@ -589,23 +641,25 @@ test('writes a package that links what the code imports', () => {
 })
 
 test('says where in the app the compiler found a problem', () => {
-  const root = '/home/me/.mobile-on-web/builds/App-1/package/Sources'
+  const root = '/home/me/.mobile-on-web/builds/App-1/package/Sources', written = new Set(['App/App/Home.swift', 'Kit/_up/Kit/Sources/Kit/A.swift', 'App/App/Post.swift'])
   const output = [
     `${root}/App/${placeOf('/p/App/Home.swift', '/p')}:12:5: \u001b[1;31merror: \u001b[1;39mtype 'X' has no member 'y'\u001b[0;0m`,
     `${root}/App/App/Home.swift:12:5: error: type 'X' has no member 'y'`,
     `${root}/Kit/${placeOf('/Kit/Sources/Kit/A.swift', '/p')}:3:1: error: no such module 'Z'`,
     `${root}/App/App/Home.swift:2:1: warning: never mind`,
   ].join('\n')
-  expect(problemsIn(output)).toEqual([
+  expect(problemsIn(output, written)).toEqual([
     { file: '../Kit/Sources/Kit/A.swift', line: 3, column: 1, message: 'no such module \'Z\'' },
     { file: 'App/Home.swift', line: 12, column: 5, message: 'type \'X\' has no member \'y\'' },
   ])
-  expect(explain(output)).toContain('App/Home.swift:12:5')
+  expect(explain(output, written)).toContain('  App/Home.swift:12:5')
+  // Code can name any place, and say anything to a terminal.
+  expect(problemsIn(`${root}/Kit/../../../own/Mine.swift:4:1: error: a\u001b]0;b\u0007\u001b[2Jc`, written)).toEqual([{ file: `${root}/Kit/../../../own/Mine.swift`, line: 4, column: 1, message: 'a]0;b[2Jc' }])
   const at = '/b/package/Sources/App/App/Post.swift'
-  expect(problemsIn(`Stack dump:\n4.\tWhile type-checking extension of Post (at ${at}:5:1)\n5.\tWhile type-checking expression at [${at}:6:24 - line:44:72] RangeText="Post("\n`)).toEqual([
+  expect(problemsIn(`Stack dump:\n4.\tWhile type-checking extension of Post (at ${at}:5:1)\n5.\tWhile type-checking expression at [${at}:6:24 - line:44:72] RangeText="Post("\n`, written)).toEqual([
     { file: 'App/Post.swift', line: 6, column: 24, message: expect.stringContaining('compiler crashes') },
   ])
-  expect(explain('wasm-ld: error: a.o: undefined symbol: flock\n')).toContain('C functions a browser doesn’t have: flock')
+  expect(explain('wasm-ld: error: a.o: undefined symbol: flock\n', written)).toContain('C functions a browser doesn’t have: flock')
 })
 
 test('leaves unchanged files alone, so they aren’t compiled again', () => {
@@ -621,7 +675,7 @@ test('leaves unchanged files alone, so they aren’t compiled again', () => {
 
 test('says why a large number doesn’t fit', () => {
   const at = '/builds/A/package/Sources/Demo/Demo/Dice.swift'
-  expect(problemsIn(`${at}:3:9: error: integer literal '2654435761' overflows when stored into 'Int'`)).toEqual([
+  expect(problemsIn(`${at}:3:9: error: integer literal '2654435761' overflows when stored into 'Int'`, new Set(['Demo/Demo/Dice.swift']))).toEqual([
     { file: 'Demo/Dice.swift', line: 3, column: 9, message: "integer literal '2654435761' overflows when stored into 'Int': in a browser an Int has 32 bits, not 64. Int64 holds this" },
   ])
 })
@@ -667,7 +721,8 @@ test('does a calculation in 64 bits where the compiler says a number is too big 
     `${at}:3:9: error: integer literal '2654435761' overflows when stored into 'Int'`,
     `\u001b[1m${at}:4:33: error: arithmetic operation '31536000 * 1000' (on type 'Int') results in an overflow\u001b[0m`,
     `${at}:5:1: error: cannot find 'x' in scope`,
-  ].join('\n'))).toEqual(new Map([['Demo/Demo/Dice.swift', [{ line: 3, column: 9, type: 'Int' }, { line: 4, column: 33, type: 'Int' }]]]))
+    ...['/builds/A/package/Sources/Demo/../../../Mine.swift', '/builds/A/package/Sources/Demo/Demo/Other.swift', '/Mine.swift'].map(other => `${other}:1:1: error: integer literal '2654435761' overflows when stored into 'Int'`),
+  ].join('\n'), new Set(['Demo/Demo/Dice.swift']))).toEqual(new Map([['Demo/Demo/Dice.swift', [{ line: 3, column: 9, type: 'Int' }, { line: 4, column: 33, type: 'Int' }]]]))
 
   /** Widens the code around the first place of `mark`, as the compiler would point at it. */
   const wide = (code: string, mark: string, type = 'Int') => {

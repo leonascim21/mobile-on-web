@@ -243,7 +243,7 @@ export function withDataModels(module: Source, all: Set<string>): void {
   const models: DataModel[] = [], name = module.name.replaceAll('-', '_'), lost: string[] = []
   for (const [place, folder] of module.dataModels ?? []) {
     try {
-      const model = readDataModel(folder)
+      const model = readDataModel(folder, module.from?.folder)
       if (models.some(one => plain(one.name) === plain(model.name))) throw new Error('there is another one with that name')
       models.push(model)
     } catch (error) { lost.push(`The data model \`${place}\` is missing: ${(error as Error).message.replace(`${basename(folder)}: `, '')}.`) }
@@ -255,7 +255,7 @@ export function withDataModels(module: Source, all: Set<string>): void {
   const { files, markers } = dataModelCode(models, name, module.files, { flags, others })
   for (const [file, text] of files) module.files.set(file, text)
   module.imports = [...new Set([...module.imports, 'CoreData', 'Foundation', 'UIKit'])].sort()
-  if (module.isApp) { module.compiledModels = markers; return }
+  if (module.isApp || module.isPod) { module.compiledModels = markers; return }
   // As resources of the package, so that its code still has a `Bundle.module` to look in.
   const folders = new Set<string>()
   for (const [file, text] of markers) {

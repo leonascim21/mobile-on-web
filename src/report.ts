@@ -8,6 +8,7 @@ import { whatIsMissing } from './generate/modules.ts'
 import type { Report } from './inspect.ts'
 import { isInterface } from './interface.ts'
 import { isLocal, reaches } from './live.ts'
+import { isWithin } from './paths.ts'
 import { runtime } from './runtime.ts'
 import { type Pin, publicUrl } from './xcode/pins.ts'
 
@@ -16,6 +17,8 @@ export interface Outcome {
   report: Report
   config: Config
   simulated: string[]
+  /** Libraries in Objective-C that work here, in a version of our own. */
+  rewritten?: string[]
   /** Lines where a number is too big for an `Int` and had to be made smaller, as `file:line`. */
   cut?: string[]
   /** Pictures and sounds that couldn't be converted, and why. */
@@ -23,6 +26,8 @@ export interface Outcome {
   bytes: number
   wasm: Uint8Array
   fast: boolean
+  /** Pods from the web that are in it. */
+  pods?: Pin[]
   /** Packages from the web that are in it. */
   packages?: (Pin & { folder: string })[]
   /** Whether their versions were chosen here, because the project doesn't say. */
@@ -40,6 +45,8 @@ const ownLicence = fileURLToPath(new URL('../LICENSE', import.meta.url))
 
 /** `1 Swift file`, `12 Swift files`. */
 export const count = (files: number) => `${files} Swift file${files === 1 ? '' : 's'}`
+/** One from a private list has no address. */
+const link = ({ identity, url }: Pin) => (url ? `[${identity}](${publicUrl(url)})` : identity)
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`
 
 /**
@@ -54,7 +61,7 @@ const unansweredIn = (warnings: string[], { live }: Config) => [...new Set(warni
 }))].sort()
 
 /** What a build did, for the person who made it. The same build gives the same report. */
-export function reportFor({ name, report, config, simulated, cut = [], lost, bytes, wasm, fast, packages = [], chosen, languages = [], development, check, unchecked }: Outcome): string {
+export function reportFor({ name, report, config, simulated, rewritten = [], cut = [], lost, bytes, wasm, fast, packages = [], pods = [], chosen, languages = [], development, check, unchecked }: Outcome): string {
   const list = (items: string[]) => items.map(item => `- ${item}`)
   const code = (text: string) => `\`${text.replaceAll('`', "'")}\``
   const compressed = brotliCompressSync(wasm, { params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_LGWIN]: 24 } }).length
@@ -83,11 +90,13 @@ export function reportFor({ name, report, config, simulated, cut = [], lost, byt
   }
   if (packages.length) {
     lines.push('', '## Packages from the web', '', ...chosen ? ['The project has no `Package.resolved`, so these versions were chosen by the first build on this computer. Another one can get newer ones.', ''] : [],
-      ...list(packages.map(one => `[${one.identity}](${publicUrl(one.url)}) ${one.version ?? one.revision.slice(0, 12)}`)))
+      ...list(packages.map(one => `${link(one)} ${one.version ?? one.revision.slice(0, 12)}`)))
   }
+  if (pods.length) lines.push('', '## Pods from CocoaPods', '', ...list(pods.map(one => `${link(one)} ${one.version}`)))
   lines.push('', '## What isn’t real', '')
   lines.push(...list([
     ...simulated.map(module => `${module} is simulated.`),
+    ...rewritten.map(module => `${module} works, but is a version made for the browser, so details can differ.`),
     ...[...config.overrides].map(([path, file]) => (file === null ? `\`${path}\` is left out.` : `\`${path}\` is replaced by your own version.`)),
     ...config.requests.map(one => `${one.method} \`${one.url}\` gets a saved answer.`),
     ...config.live.map(({ host }) => `Requests to \`${host}\` go to the real server${isLocal(host) ? ', only in a preview on this computer' : ''}.`),
@@ -119,7 +128,7 @@ export function reportFor({ name, report, config, simulated, cut = [], lost, byt
 }
 
 /** The licences of what a demo is made of, which have to come with it. `checkouts` has the packages a build downloads. */
-export function notices(frameworks: string, checkouts: string, wasi: string, packages: (Pin & { folder: string })[] = []): string {
+export function notices(frameworks: string, checkouts: string, wasi: string, packages: (Pin & { folder: string })[] = [], pods: (Pin & { folder: string })[] = []): string {
   const parts: [string, string[]][] = [
     ['mobile-on-web, the page around the app (https://github.com/leonascim21/mobile-on-web)', [ownLicence]],
     ['swiftui-web (https://github.com/iamcgn/swiftui-web)', [join(frameworks, 'NOTICE'), join(frameworks, 'LICENSE')]],
@@ -131,8 +140,8 @@ export function notices(frameworks: string, checkouts: string, wasi: string, pac
     ['wasi-libc, the C library (https://github.com/WebAssembly/wasi-libc)', [join(licences, 'wasi-libc.txt')]],
     ['JavaScriptKit (https://github.com/swiftwasm/JavaScriptKit)', [join(checkouts, 'JavaScriptKit/LICENSE')]],
     ['browser_wasi_shim (https://github.com/bjorn3/browser_wasi_shim)', [join(wasi, 'LICENSE-MIT')]],
-    ...packages.map(({ identity, url, folder }): [string, string[]] => [`${identity}, a package the app uses (${publicUrl(url)})`,
-      readdirSync(folder).filter(name => /^(?:un)?licen[cs]e|^copying|^notice/i.test(name) && statSync(join(folder, name)).isFile()).sort().map(name => join(folder, name))]),
+    ...[...packages, ...pods].map(({ identity, url, folder }, index): [string, string[]] => [`${identity}, a ${index < packages.length ? 'package' : 'pod'} the app uses${url && ` (${publicUrl(url)})`}`,
+      readdirSync(folder).filter(name => /^(?:un)?licen[cs]e|^copying|^notice/i.test(name) && isWithin(join(folder, name), folder) && statSync(join(folder, name)).isFile()).sort().map(name => join(folder, name))]),
   ]
   return [
     'This demo was made with mobile-on-web. Besides the app itself it contains:', '',

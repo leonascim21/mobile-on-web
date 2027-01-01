@@ -5,7 +5,9 @@ import { home } from '../home.ts'
 import { run } from '../run.ts'
 import { available, runtime, shims } from '../runtime.ts'
 import { type Pin } from '../xcode/pins.ts'
+import type { Pod } from '../xcode/podfile.ts'
 import { applies, type DumpedCondition, type DumpedSetting } from './package.ts'
+import type { PodFiles } from './pods.ts'
 import { asOnMac } from './source.ts'
 import { fetchPackage, type Wanted } from './web.ts'
 
@@ -35,6 +37,8 @@ export interface Package {
   identity: string
   /** For one from the web. */
   pin?: Pin
+  /** For one that is a pod: its files and settings, which its podspec says in another way. */
+  pod?: PodFiles & { lock: Pod, settings: string[] }
   traits: Set<string>
 }
 
@@ -45,15 +49,32 @@ export const ported = new Set(['maplibre-gl-native-distribution', 'sdwebimage', 
  * Products that can't be built because they are in Objective-C or finished binaries, with our stand-in for each. Mostly they
  * talk to a server that a demo has no use for.
  */
-const standIns: Record<string, Record<string, string>> = {
+export const standIns: Record<string, Record<string, string>> = {
+  cocoalumberjack: { CocoaLumberjack: 'CocoaLumberjack', CocoaLumberjackSwift: 'CocoaLumberjackSwift' },
+  iqkeyboardmanager: { IQKeyboardManagerSwift: 'IQKeyboardManagerSwift' },
   'firebase-ios-sdk': {
     ...Object.fromEntries(['FirebaseCore', 'FirebaseAnalytics', 'FirebaseCrashlytics', 'FirebaseMessaging', 'FirebaseRemoteConfig'].map(name => [name, name])),
     FirebaseAnalyticsSwift: 'FirebaseAnalytics', FirebaseAnalyticsWithoutAdIdSupport: 'FirebaseAnalytics', FirebaseAnalyticsOnDeviceConversion: 'FirebaseAnalytics',
     FirebaseAnalyticsCore: 'FirebaseAnalytics', FirebaseAnalyticsIdentitySupport: 'FirebaseAnalytics', FirebaseRemoteConfigSwift: 'FirebaseRemoteConfig',
   },
 }
+/**
+ * The same for targets of packages, where the package turns out to have them in a way that can't be built. Some of these
+ * libraries are in Swift since a version, and another library can have the name of one.
+ */
+export const targetStandIns: Record<string, Record<string, string>> = {
+  ...Object.fromEntries(['BEMCheckBox', 'DZNEmptyDataSet', 'FLEX', 'HMSegmentedControl', 'JGProgressHUD', 'MBProgressHUD', 'MJRefresh', 'Reachability', 'SVProgressHUD'].map(name => [name.toLowerCase(), { [name]: name }])),
+  // It isn't called what it is as a pod.
+  'actionsheetpicker-3.0': { CoreActionSheetPicker: 'CoreActionSheetPicker' },
+  'appcenter-sdk-apple': { AppCenter: 'AppCenter', AppCenterAnalytics: 'AppCenterAnalytics', AppCenterCrashes: 'AppCenterCrashes' },
+  'bugsnag-cocoa': { Bugsnag: 'Bugsnag' },
+  'googlesignin-ios': { GoogleSignIn: 'GoogleSignIn' },
+  'uitextview-placeholder': { 'UITextView-Placeholder': 'UITextView_Placeholder' },
+}
 /** Our own Swift for modules of packages, each in a folder with its name. */
 export const parts = join(shims, 'Packages')
+/** Those that take the place of a part of a package that is in Objective-C, with the package they are for. */
+export const inSwift: Record<string, string> = { RxCocoaRuntime: 'rxswift', UIKitNavigationShim: 'swift-navigation' }
 
 /** SwiftPM's own reading of a manifest. It runs on a copy, so nothing is written into the project. */
 async function dumpPackage(folder: string, swift: string): Promise<Dump> {
@@ -207,6 +228,13 @@ export function filesUnder(folder: string): string[] {
   return found.sort()
 }
 
+/** Refuses a package from the web that says some of its files are somewhere else on this computer. SwiftPM only does so when it builds. */
+export function checkPlaces(owner: Package, target: DumpedTarget, folder: string): void {
+  const inside = [target.publicHeadersPath ?? '', ...target.resources.map(one => one.path), ...target.settings.flatMap(({ kind: { headerSearchPath } }) => (typeof headerSearchPath?._0 === 'string' ? [headerSearchPath._0] : []))]
+  const wrong = owner.pin && inside.find(path => relative(owner.folder, resolve(folder, path)).split(sep)[0] === '..')
+  if (wrong) throw new Error(`${owner.identity} says that the files of ${target.name} are outside the package, at ${wrong}`)
+}
+
 /** Where a target's files are, as SwiftPM looks for them. */
 export function folderOf(owner: Package, target: DumpedTarget): string | undefined {
   // SwiftPM only finds that out when it builds, and here the files would be this computer's.
@@ -236,8 +264,8 @@ export interface TargetFiles {
   resources: { path: string, rule: 'copy' | 'process', files: string[] }[]
 }
 
-const cSources = new Set(['.c', '.cc', '.cpp', '.cxx', '.m', '.mm', '.s', '.S'])
-const cHeaders = new Set(['.h', '.hh', '.hpp', '.hxx', '.inc', '.inl', '.def', '.modulemap'])
+export const cSources = new Set(['.c', '.cc', '.cpp', '.cxx', '.m', '.mm', '.s', '.S'])
+export const cHeaders = new Set(['.h', '.hh', '.hpp', '.hxx', '.inc', '.inl', '.def', '.modulemap'])
 /** What Xcode takes as a resource of a package without being told. */
 const known = new Set(['.xcassets', '.xcstrings', '.xcdatamodeld', '.xcdatamodel', '.xcmappingmodel', '.storyboard', '.xib', '.lproj'])
 

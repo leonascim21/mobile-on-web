@@ -10,6 +10,8 @@ export interface Module {
   settings: string[]
   /** Resource rules, written as in Package.swift. */
   resources: string[]
+  /** What of its files the compiler has nothing to do with. */
+  exclude?: string[]
   defaultLocalization?: string
   /** Swift if it says nothing. A macro is a program the compiler runs. */
   kind?: 'swift' | 'c' | 'macro'
@@ -79,6 +81,7 @@ export function manifest(modules: Module[], { frameworks, enabled, javaScriptKit
     ]
     const parts = [`name: ${quote(module.name)}`]
     if (dependencies.length) parts.push(`dependencies: [\n                ${dependencies.join(',\n                ')},\n            ]`)
+    if (module.exclude?.length) parts.push(`exclude: [${module.exclude.map(quote).join(', ')}]`)
     if (module.resources.length) parts.push(`resources: [${module.resources.join(', ')}]`)
     if (c?.publicHeaders) parts.push(`publicHeadersPath: ${quote(c.publicHeaders)}`)
     if (module.packageName) parts.push('packageAccess: false')

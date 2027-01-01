@@ -164,7 +164,7 @@ export function withCoreML(module: Source, language = 'Automatic'): void {
         written.set(`${model.name}.mlmodelc/model.json`, JSON.stringify(model))
         if (!/^(?:None|Objective-C)$/.test(language) && !uses(new RegExp(`\\bclass\\s+${name}\\b`, 'u'))) {
           const sendable = (type: string) => !uses(new RegExp(`\\bextension\\s+${type}\\s*:[^{]*\\bSendable\\b`, 'u'))
-          module.files.set(`MobileOnWeb/CoreML/${name}.swift`, modelCode(model, { isPackage: !module.isApp, sendable }))
+          module.files.set(`MobileOnWeb/CoreML/${name}.swift`, modelCode(model, { isPackage: !module.isApp && !module.isPod, sendable }))
           add('CoreML')
           add('Foundation')
         }
@@ -173,7 +173,7 @@ export function withCoreML(module: Source, language = 'Automatic'): void {
     } catch (error) { lost.push(`The model \`${place}\` is missing: ${(error as Error).message}.`) }
   }
   if (lost.length) module.lost = [...module.lost ?? [], ...lost]
-  if (module.isApp) { if (written.size) module.compiledModels = new Map([...module.compiledModels ?? [], ...written]) } else {
+  if (module.isApp || module.isPod) { if (written.size) module.compiledModels = new Map([...module.compiledModels ?? [], ...written]) } else {
     // As resources of the package, so that its code still has a `Bundle.module` to look in.
     for (const [file, text] of written) {
       module.files.set(`MobileOnWeb/CoreML/${file}`, text)

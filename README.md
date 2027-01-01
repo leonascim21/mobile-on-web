@@ -119,9 +119,9 @@ Any other setting is an error, so a typo doesn't go unnoticed.
 
 ### `overrides`
 
-Replaces a Swift file of the app, or of one of its packages, in the demo only. This is the way around a login, or code that can't run in a browser.
+Replaces a Swift file of the app, or of one of its packages or pods, in the demo only. This is the way around a login, or code that can't run in a browser.
 
-- On the left is the file's path from the project folder. For a package from the web it is the path that messages show, such as `_packages/snapkit/Sources/Constraint.swift`.
+- On the left is the file's path from the project folder. For a package from the web it is the path that messages show, such as `_packages/snapkit/Sources/Constraint.swift`. For a pod it starts with the pod's name: `_packages/SnapKit/Sources/Constraint.swift`.
 - On the right is your replacement, with its path from the folder `mobile-on-web.json` is in. `null` leaves the file out, which also works for code that isn't Swift, but not for pictures and other resources.
 - Only files that are part of the app can be replaced. You can't add new ones.
 - Keep the replacements outside the folders Xcode compiles, or they end up in the app twice.
@@ -245,8 +245,8 @@ Some frameworks are simulated, because a browser can't do what they do. Your app
 - MediaToolbox: audio taps get no sound.
 
 **It can't be done in a page**
-- CoreML loads no models. See [Core ML](#known-limits) below.
 
+- CoreML loads no models. See [Core ML](#known-limits) below.
 - ReplayKit doesn't record the screen, and VideoToolbox doesn't encode or decode video.
 - MetalPerformanceShaders finds no Metal device.
 - CFNetwork: looking up a host fails. HTTP messages work.
@@ -264,7 +264,7 @@ An API can also exist but behave differently from Apple's. The build can't notic
 - **Tools:** `curl`, `tar`, `git` and `python3`. On Linux the Swift compiler also needs [some system libraries](https://www.swift.org/install/linux).
 - **Chrome, Chromium or Edge:** optional, to check the finished demo.
 - **Disk:** about 4 GB after `setup`, and more while it installs. Each app adds about 1 to 2.5 GB of build files in `~/.mobile-on-web/builds`.
-- **Internet:** `setup` downloads about 1.2 GB. The first build of an app also downloads the Swift packages it uses, and a few that every demo needs.
+- **Internet:** `setup` downloads about 1.2 GB. The first build of an app also downloads the Swift packages and pods it uses, and a few packages that every demo needs.
 
 After an update of mobile-on-web, `setup` removes the older browser frameworks it installed. To free more space, delete `~/.mobile-on-web/builds`. The next build then starts from the beginning. To remove everything, delete `~/.mobile-on-web`. Only the Swift compiler's own cache stays, in `~/.cache` on Linux, which other Swift projects use too.
 
@@ -310,7 +310,7 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 
 **Core ML**
 
-- Your `.mlmodel` and `.mlpackage` files are read, and your app gets the same Swift classes Xcode writes for them, also in packages. The models themselves aren't in the demo, because a browser can't run them. `REPORT.md` names each one. Only a model in a folder that the app or a package takes along as it is stays there as a file.
+- Your `.mlmodel` and `.mlpackage` files are read, and your app gets the same Swift classes Xcode writes for them, also in packages and pods. The models themselves aren't in the demo, because a browser can't run them. `REPORT.md` names each one. Only a model in a folder that the app or a package takes along as it is stays there as a file.
 - Loading a model fails with an error, also through Vision, and your app does what it does when a model can't be loaded. An app that loads its model with `try!` stops there. Handle the error, or swap that file under `overrides`.
 - Multi arrays, shaped arrays, tensors and feature values work.
 
@@ -323,16 +323,29 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 
 - `Int` is 32 bits in the browser, not 64. Where a number in the code is too big for that, the build does the calculation around it in `Int64`, so the result is the one an iPhone gives. A big number that the app keeps in an `Int` becomes a smaller one, and `REPORT.md` says where. A conversion such as `Int(date.timeIntervalSince1970 * 1000)` gives the low 31 bits instead of crashing. Sums and products of `Int` that get past 2,147,483,647 while the app runs still crash the demo: use `Int64` for these.
 - There is no Objective-C runtime. Methods marked `@objc` and handed to UIKit with `#selector` are translated and work, and so do the outlets and actions of storyboards. Protocols with optional methods work if each of those gives back nothing or an optional. Other uses, such as `NSClassFromString`, stop the build.
+- An error can be caught or cast as an `NSError` in the usual ways, also in a `switch`. Three patterns only find one that already is an `NSError`, not an error of your own or another in Swift: `if case .failure(let e as NSError)`, `catch SomeError.x(let inner as NSError)`, and two cases joined by `fallthrough` if only one of them has the `as NSError`. Take the error out first and cast it then. An `NSError` made from an error of your own can't be cast back to it.
 
 **Which projects can be built**
 
 - Only native iOS apps. Expo isn't supported yet.
 - Only Swift. Objective-C, C, C++ and Metal files stop the build, unless you leave them out with `null` under `overrides`.
 - Swift packages work, both local ones and those from the web, with C code and macros in them. The build uses the versions in the project's `Package.resolved`. Without that file it chooses versions as Xcode would, and the report says so. What it can't use is code in Objective-C and finished binaries, which some packages are made of. It then stops and says which package it is, and where the app uses it. Code that an app keeps behind `#if canImport` for such a package is left out instead, and the report says so.
+- Only build projects and packages you trust. Macros of a package run on your computer, as in Xcode, and its C code can have the compiler put a file of your computer into the demo, where every visitor can read it.
 - Firebase's core, analytics, crash reports, messaging and remote config are simulated: nothing is sent, and remote config has the app's default values. Its other parts, such as sign-in and Firestore, can't be built.
 - SwiftUI's views have no UIKit views behind them here. A package that looks for those, such as SwiftUI Introspect, builds but finds none, so what the app does with them doesn't happen.
 - For a few packages swiftui-web has its own version, such as SDWebImage. MapLibre is one of them, but its maps stay empty, because it needs a script from another site, and the demo never loads one.
-- Frameworks and libraries that are targets of the Xcode project don't work yet: move their code into a local package. CocoaPods aren't supported.
+- Frameworks and libraries that are targets of the Xcode project don't work yet: move their code into a local package.
+- Pods from CocoaPods work if they are written in Swift. The build reads `Podfile.lock`, so run `pod install` once if there is none. It takes the code from the `Pods` folder if that is up to date, and downloads it otherwise. Ruby isn't needed, and nothing from the Podfile or a pod is run: what a `post_install` or `prepare_command` changes is missing.
+- A pod with Objective-C or C code in it, or one that is a finished binary, can't be built. The build then stops and names the pod, unless it has its own version of the library. It uses these versions for the Swift packages of the same libraries too:
+  - SVProgressHUD, MBProgressHUD, JGProgressHUD, Toast, DZNEmptyDataSet, BEMCheckBox 1, HMSegmentedControl, ActionSheetPicker and UITextView+Placeholder show what they show on an iPhone, though details can differ. BEMCheckBox is only replaced in its versions 1.x, which are in Objective-C: from 2.0 on it is in Swift, and its own code is built.
+  - MJRefresh works by dragging. A mouse wheel doesn't pull.
+  - Reachability says Wi-Fi when the browser is online. CocoaLumberjack logs to the browser's console and writes no files.
+  - `IQKeyboardManagerSwift` hides the keyboard and moves on to the next field, but doesn't move the page. `IQKeyboardManager` does nothing.
+  - GoogleSignIn says that the visitor cancelled. Crashlytics, Fabric, App Center and Bugsnag send nothing, and FLEX never opens.
+- A pod from a private list needs the `Pods` folder that `pod install` makes, because the list itself isn't read. The folder has to be from the same `pod install` as `Podfile.lock`.
+- A pod of your own with the name of one of these libraries is built from its own code if it is all in Swift. For one from a private list or a `:git` address, that can only be seen in an up-to-date `Pods` folder. Without that folder the version from here takes its place.
+- Libraries built with Carthage don't work: use the library's Swift package or pod instead.
+- RxCocoa works, except that `methodInvoked` and `sentMessage` never send anything for an app's own methods, such as `viewDidLoad`. The console says so.
 - Storyboards and xib files work, in the app and in its packages: outlets, actions, constraints, table and collection cells, navigation and tab controllers, and segues. A missing storyboard or identifier stops the demo, as on an iPhone. A class, outlet or action that isn't in the code prints a line in the browser's console, and the demo goes on.
 - Storyboards for the Mac, the Watch or Apple TV, launch screens, and files in the format of Xcode 4 aren't read. `REPORT.md` says what was left out, and names each class, outlet or action that can't be used.
 - In a storyboard, size class variations are chosen when a view loads and don't change when the page is resized. A custom class for a navigation bar, tab bar, toolbar or constraint is ignored. A view with no web version, such as `PDFView`, is empty.

@@ -1,3 +1,4 @@
+import { builtFile } from '../paths.ts'
 import { blank } from '../swift.ts'
 
 /**
@@ -8,17 +9,17 @@ import { blank } from '../swift.ts'
 export interface Place { line: number, column: number, type: string }
 export interface Widened { text: string, /** Lines where the result goes back into an `Int`, which can't hold it. */ cut: number[] }
 
-const overflow = /^(?:.*?)\/package\/Sources\/([^/]+)\/(.+?\.swift):(\d+):(\d+): error: (?:integer literal '-?\w+' overflows when stored into '(?:Swift\.)?(U?Int)'|arithmetic operation '.+' \(on type '(U?Int)'\) results in an overflow)/
+const overflow = /^(\/.+?\.swift):(\d+):(\d+): error: (?:integer literal '-?\w+' overflows when stored into '(?:Swift\.)?(U?Int)'|arithmetic operation '.+' \(on type '(U?Int)'\) results in an overflow)/
 
-/** The places in a compiler's output where a number is too big for an `Int`, by file of the package. */
-export function overflowsIn(output: string): Map<string, Place[]> {
+/** The places in a compiler's output where a number is too big for an `Int`, by file of the package. `written` has those the build wrote. */
+export function overflowsIn(output: string, written: Set<string>): Map<string, Place[]> {
   const found = new Map<string, Map<string, Place>>()
   for (const line of output.replace(/\u001b\[[\d;]*m/g, '').split('\n')) {
     const match = overflow.exec(line.trim())
-    if (!match) continue
-    const file = `${match[1]}/${match[2]}`
+    const file = match && builtFile(match[1]!, written)
+    if (!file) continue
     if (!found.has(file)) found.set(file, new Map())
-    found.get(file)!.set(`${match[3]}:${match[4]}`, { line: Number(match[3]), column: Number(match[4]), type: (match[5] ?? match[6])! })
+    found.get(file)!.set(`${match[2]}:${match[3]}`, { line: Number(match[2]), column: Number(match[3]), type: (match[4] ?? match[5])! })
   }
   return new Map([...found].map(([file, places]) => [file, [...places.values()]]))
 }
@@ -31,8 +32,6 @@ const conversion = /(?<![.\w])(?:Swift\.)?(?:U?Int(?:8|16|32|64)?|Double|Float|C
 const keywords = new Set(['return', 'in', 'case', 'where', 'let', 'var', 'if', 'else', 'guard', 'while', 'switch', 'is', 'as', 'try', 'await', 'throw', 'yield', 'any', 'some', 'inout', 'default', 'do', 'for', 'func', 'then'])
 
 interface Part { kind: 'value' | 'operator' | 'other', from: number, to: number }
-
-const closing: Record<string, string> = { '(': ')', '[': ']', '{': '}' }
 
 /** The place after the bracket that closes the one at `at`. */
 function after(code: string, at: number): number {

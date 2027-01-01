@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, extname, join, relative, resolve } from 'node:path'
 import { compiledLines, isGiven } from './generate/conditions.ts'
 import { conditionsOf } from './generate/package.ts'
+import { filesUnder } from './generate/packages.ts'
 import { asOnPhone } from './generate/source.ts'
 import { isInterface, openInterface } from './interface.ts'
 import { available, simulated } from './runtime.ts'
@@ -9,6 +10,8 @@ import { blank, importedModule } from './swift.ts'
 import { textsIn, withoutUnknown } from './xcode/info.ts'
 import { targetsFor } from './xcode/package.ts'
 import { apple } from './apple.ts'
+import { fromPods, podsInProject } from './generate/pods.ts'
+import { findPodfile, type Podfile } from './xcode/podfile.ts'
 import { findResolved, publicUrl } from './xcode/pins.ts'
 import { type AppTarget, compiled, findXcodeproj, readAppTargets } from './xcode/project.ts'
 import { everySetting, expand, moduleNameOf } from './xcode/settings.ts'
@@ -27,6 +30,8 @@ export interface Report {
   base: string
   target: AppTarget
   packageTargets: { name: string, folder: string }[]
+  /** The Podfile the project is made with, if it has one. */
+  podfile?: Podfile
   /** Products of local packages that reading a Package.swift as text didn't find. */
   unsure: string[]
   swiftFiles: string[]
@@ -67,7 +72,7 @@ function notCompiled(folder: string, resources: string[]): string[] {
 }
 
 function codeUnder(folder: string, skipped: string[]): string[] {
-  return readdirSync(folder, { recursive: true, encoding: 'utf8' })
+  return filesUnder(folder).map(file => relative(folder, file))
     .filter(name => compiled.has(extname(name)) && !skipped.some(path => name === join(path) || name.startsWith(join(path, '/'))))
     .map(name => join(folder, name))
 }
@@ -90,19 +95,23 @@ export function inspect(folder: string, wanted?: string): Report {
   const { targets: packageTargets, unknown } = targetsFor(target.localPackages.map(path => join(base, path)), target.products)
   const unsure = target.localPackages.length ? unknown.filter(name => !available.has(name) && !target.webProducts.some(one => one.name === name)) : []
   const appCode = new Set(target.sources.map(file => join(base, file)))
-  const code = [...appCode, ...packageTargets.flatMap(one => codeUnder(one.folder, one.skipped))].sort()
+  const podfile = findPodfile(xcodeproj, root, target.name), pods = podfile ? podsInProject(podfile, root) : []
+  if (podfile?.pods) target.settings.SWIFT_ACTIVE_COMPILATION_CONDITIONS = `${target.settings.SWIFT_ACTIVE_COMPILATION_CONDITIONS ?? ''} COCOAPODS`.trim()
+  const code = [...new Set([...appCode, ...packageTargets.flatMap(one => codeUnder(one.folder, one.skipped)), ...pods.flatMap(one => one.code)])].sort()
   const files = code.filter(file => extname(file) === '.swift')
 
-  const own = new Set([target.name, moduleNameOf(target.name, target.settings), ...packageTargets.map(one => one.name)])
+  const own = new Set([target.name, moduleNameOf(target.name, target.settings), ...packageTargets.map(one => one.name), ...pods.map(one => one.name)])
   const flags = new Set(conditionsOf(target.settings))
   const usesWeb = target.remotePackages.length > 0 || findResolved(xcodeproj, root) !== undefined
-  const isFromWeb = (module: string) => usesWeb && !apple.has(module) && !target.otherModules.includes(module)
+  const isFromPods = podfile ? fromPods(podfile) : () => false
+  const isFromWeb = (module: string) => !target.otherModules.includes(module) && (usesWeb && !apple.has(module) || isFromPods(module))
   const imports = new Map<string, Place[]>()
   const secretIn = (text: string) => secrets.find(([, pattern]) => pattern.test(text))?.[0]
   const report: Report = {
     kind: 'ios', root, xcodeproj, base, target, swiftFiles: files.map(file => relative(root, file)), swiftBytes: 0, imports: [], missing: [],
     objectiveC: [], secrets: [], unsure,
-    packageTargets: packageTargets.map(one => ({ name: one.name, folder: relative(root, one.folder) })),
+    ...podfile ? { podfile } : {},
+    packageTargets: [...packageTargets, ...pods].map(one => ({ name: one.name, folder: relative(root, one.folder) })),
     otherLanguages: code.filter(file => extname(file) !== '.swift').map(file => relative(root, file)),
     notCompiled: notCompiled(base, target.resources).map(file => relative(root, join(base, file))),
   }
@@ -158,6 +167,10 @@ export function describePlaces(places: Place[]): string[] {
 export const describeSecrets = (secrets: Report['secrets']): string[] =>
   ['Check these before you publish. Anyone who opens a demo can read what is in it:', ...secrets.map(({ file, line, what }) => `    ${file}:${line} (${what})`)]
 
+/** The report for other programs. It gets passed on, so it leaves out the build settings, which can have keys in them, and what is secret in an address. */
+export const asJson = (report: Report): string => JSON.stringify(report, (key, value) => (
+  key === 'settings' ? undefined : value instanceof Map ? [...value.values()] : typeof value === 'string' ? publicUrl(value) : value), 2)
+
 export function describe(report: Report): string {
   const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
   const { target } = report
@@ -166,12 +179,14 @@ export function describe(report: Report): string {
   ]
   if (report.packageTargets.length) lines.push(`Local modules: ${report.packageTargets.map(one => one.name).join(', ')}`)
   if (target.remotePackages.length) lines.push('Packages from the web, which a build downloads and checks:', ...target.remotePackages.map(one => `    ${publicUrl(one.url)}`))
+  if (report.podfile?.pods) lines.push(`Pods from CocoaPods, of which a build takes those the code uses: ${[...report.podfile.pods.values()].map(one => `${one.name} ${one.version}`).join(', ') || 'none'}`)
+  else if (report.podfile) lines.push('There is a Podfile and no Podfile.lock. Run “pod install” once: a build needs to know the versions.')
   const found = report.imports.filter(module => available.has(module))
   lines.push('', `Has a browser version: ${found.filter(module => !simulated.has(module)).join(', ') || 'none'}`)
   const pretend = found.filter(module => simulated.has(module))
   if (pretend.length) lines.push(`Simulated, because a browser can’t do it: ${pretend.join(', ')}`)
   const missing = report.missing.filter(one => !one.fromWeb), fromWeb = report.missing.filter(one => one.fromWeb)
-  if (fromWeb.length) lines.push(`From packages, or not known: ${fromWeb.map(one => one.module).join(', ')}`)
+  if (fromWeb.length) lines.push(`From packages${report.podfile ? ' or pods' : ''}, or not known: ${fromWeb.map(one => one.module).join(', ')}`)
   if (missing.length) lines.push('', ...describeMissing(missing, 'No browser version, so the app won’t build yet:'))
   if (report.unsure.length) {
     lines.push('', 'Can’t tell where these come from. Their Package.swift is only read as text here, and a build finds out more:', ...report.unsure.map(name => `    ${name}`))

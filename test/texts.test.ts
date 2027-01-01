@@ -211,3 +211,17 @@ test('writes what Xcode makes of catalog keys that were added by hand', () => {
   expect(inner('static var title: LocalizedStringResource { "x" }')).toContain('var title:')
   expect(inner('static var all: [Self] { [.taken] }; static var taken: LocalizedStringResource { "x" }')).not.toContain('var taken:')
 })
+
+test('takes nothing as a language that leads out of the demo', async () => {
+  const names = ['../../../out', 'en-/../../../out', '/out', 'a\\b', '..', 'de']
+  const bad = catalog({ Hello: { localizations: Object.fromEntries(names.map(name => [name, unit('Hallo')])) } })
+  const { tables, problems } = await readTexts([file('Kit/Localizable.xcstrings', bad)], 'en')
+  expect([...tables.keys()].sort()).toEqual(['de', 'en'])
+  expect(problems.join()).toContain('"Hello" in ../../../out, which is no language')
+  const own = await readTexts([file('Kit/Localizable.xcstrings', { ...bad, sourceLanguage: '../../out' })], 'en')
+  expect([own.source, own.tables.size]).toEqual([undefined, 0])
+  const kit = { name: 'Kit', from: {} as any, defaultLocalization: '../../out', files: new Map<string, string | Uint8Array>([['Kit/en.lproj/Localizable.strings', Buffer.from('"a" = "b";')]]) }
+  expect((await textsOf(folder, { resources: [], settings: {} }, [kit])).bundles.map(one => one.development)).toEqual(['en', 'en'])
+  const table = (language: string) => [{ name: '', development: 'en', languages: [], tables: new Map([[language, new Map([['Localizable', new Map([['a', 'b']])]])]]) }]
+  expect(() => writeTexts(join(folder, 'site'), table('../../out'))).toThrow('outside the demo')
+})

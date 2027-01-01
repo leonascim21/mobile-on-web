@@ -12,7 +12,6 @@ function runScript(name: string, browser: Record<string, unknown>): Promise<void
     .replace('{{setup}}', '{}').replace('{{bytes}}', '1').replaceAll('import(', 'load(')
   return new Function(...Object.keys(browser), `return (async () => {${code}})()`)(...Object.values(browser))
 }
-const wait = () => new Promise(resolve => setTimeout(resolve))
 
 /** index.html in a window of some size. */
 function openFrame(innerWidth: number, innerHeight: number, search = '') {

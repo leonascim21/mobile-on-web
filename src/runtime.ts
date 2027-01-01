@@ -23,11 +23,13 @@ export const ours = new Set(readdirSync(join(shims, 'Sources')).filter(name => n
 export const available = new Set([...standard, ...Object.values(runtime.modules).flat(), ...ours])
 
 /**
- * Those of ours that really do in a browser what the original does. Everything else of ours only pretends, such as a Bluetooth
- * where no device is ever near, and a report says so.
+ * Those of ours that really do in a browser what the original does: frameworks first, then libraries that are in Objective-C
+ * themselves. Everything else of ours only pretends, such as a Bluetooth where no device is ever near, and a report says so.
  */
 export const working = new Set([
   'CoreLocationUI', 'DeveloperToolsSupport', 'GameplayKit', 'GeoToolbox', 'QuickLookThumbnailing', 'Spatial', 'SwiftUICore',
+  'ActionSheetPicker_3_0', 'BEMCheckBox', 'CocoaLumberjack', 'DZNEmptyDataSet', 'HMSegmentedControl', 'JGProgressHUD', 'MBProgressHUD', 'MJRefresh',
+  'Reachability', 'SVProgressHUD', 'Toast', 'UITextView_Placeholder',
 ])
 export const simulated = new Set([...ours].filter(name => !working.has(name)))
 

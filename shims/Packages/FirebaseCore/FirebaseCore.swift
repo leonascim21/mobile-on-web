@@ -15,7 +15,7 @@ public final class FirebaseConfiguration: NSObject, @unchecked Sendable {
     public func loggerLevel() -> FirebaseLoggerLevel { level }
 }
 
-public final class FirebaseOptions: NSObject, @unchecked Sendable {
+public final class FirebaseOptions: NSObject, _FieldCopying, @unchecked Sendable {
     public var apiKey: String?
     public var bundleID: String
     public var clientID: String?

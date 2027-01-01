@@ -8,7 +8,7 @@ import { checkCode, notThere, pinsIn, takenNames } from '../src/build.ts'
 import { sqliteFor } from '../src/generate/c.ts'
 import { type Gone, modulesFor } from '../src/generate/modules.ts'
 import { manifest } from '../src/generate/package.ts'
-import { traitsOf } from '../src/generate/packages.ts'
+import { parts, standIns, targetStandIns, traitsOf } from '../src/generate/packages.ts'
 import { edited, withoutDescriptions, withoutTwins } from '../src/generate/edits.ts'
 import { asOnMac, asOnPhone, asOnWeb } from '../src/generate/source.ts'
 import { choosePins } from '../src/generate/web.ts'
@@ -209,8 +209,29 @@ test('has stand-ins for what an app reports to Firebase', async () => {
   expect(await names('import Firebase\n')).toEqual(['FirebaseAnalytics', 'FirebaseCore', 'FirebaseCrashlytics', 'Firebase', 'FirebaseMessaging', 'FirebaseRemoteConfig'])
 })
 
-test('knows each framework it has a stand-in for', () => {
-  for (const name of working) expect(ours.has(name), name).toBe(true)
+test('has stand-ins for packages in Objective-C, but not for others with their names', async () => {
+  const objectiveC = (name: string, target = name) => packageOnWeb(name, { [`Sources/${target}/A.m`]: '', [`Sources/${target}/include/A.h`]: '' }, { targets: { [target]: {} }, products: { [target]: [target] } })
+  const built = async (products: Record<string, string>, pins: object[], code: string) => {
+    const gone: Gone = new Map(), modules = await collect(app(products, pins, code), {}, gone)
+    return { pretended: modules.filter(module => module.isPretended).map(module => module.name).sort(), uses: modules.at(-1)!.uses, gone: [...gone.keys()] }
+  }
+  expect(await built({ SVProgressHUD: 'SVProgressHUD' }, [objectiveC('SVProgressHUD')], 'import SVProgressHUD\n')).toEqual({ pretended: ['SVProgressHUD'], uses: ['SVProgressHUD'], gone: [] })
+  // It has another name as a pod.
+  expect(await built({ CoreActionSheetPicker: 'ActionSheetPicker-3.0' }, [objectiveC('ActionSheetPicker-3.0', 'CoreActionSheetPicker')], 'import CoreActionSheetPicker\n'))
+    .toMatchObject({ pretended: ['ActionSheetPicker_3_0', 'CoreActionSheetPicker'], gone: [] })
+  // A version of it in Swift is built itself.
+  const inSwift = packageOnWeb('BEMCheckBox', { 'Sources/BEMCheckBox/A.swift': '' }, { targets: { BEMCheckBox: {} } })
+  expect(await built({ BEMCheckBox: 'BEMCheckBox' }, [inSwift], 'import BEMCheckBox\n')).toEqual({ pretended: [], uses: ['BEMCheckBox'], gone: [] })
+  const other = objectiveC('Toast-Kit', 'Reachability')
+  expect(await built({ Reachability: 'Toast-Kit' }, [other], 'import Reachability\n')).toEqual({ pretended: [], uses: [], gone: ['Reachability'] })
+  // One that isn't downloaded at all.
+  const pins = [{ location: webUrl('CocoaLumberjack'), state: { revision: 'd'.repeat(40) } }]
+  expect((await built({ CocoaLumberjackSwift: 'CocoaLumberjack' }, pins, 'import CocoaLumberjackSwift\n')).pretended).toEqual(['CocoaLumberjack', 'CocoaLumberjackSwift'])
+})
+
+test('has a folder for each stand-in', () => {
+  for (const all of [...Object.values(standIns), ...Object.values(targetStandIns)]) for (const folder of Object.values(all)) expect(existsSync(join(parts, folder)), folder).toBe(true)
+  for (const name of working) expect(ours.has(name) || existsSync(join(parts, name)), name).toBe(true)
   for (const name of ours) if (!name.startsWith('_')) expect(apple.has(name), name).toBe(true)
 })
 
@@ -283,6 +304,13 @@ test('changes a line of a well-known package, if it is there', () => {
   expect(edited('lottie-ios', file, 'a(defaultValue: View.init,')).toContain('fatalError')
   expect(edited('lottie-ios', file, 'else')).toBe('else')
   expect(edited('other', file, 'a(defaultValue: View.init,')).toBe('a(defaultValue: View.init,')
+  const google = (name: string, code: string) => edited('googlesignin-ios', `_packages/googlesignin-ios/GoogleSignInSwift/Sources/${name}.swift`, code)
+  expect(google('GoogleSignInButton', `    ), let dataProvider = CGDataProvider(filename: fontURL.path),
+          let newFont = CGFont(dataProvider) else {
+            return false
+          }
+    return CTFontManagerRegisterGraphicsFont(newFont, nil)`)).toBe('    ) else { return false }\n    return CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, nil)')
+  expect(google('GoogleSignInButtonStrings', 'f(key: wideButtonText, text: "No translation")')).toBe('f(key: wideButtonText, text: wideButtonText)')
 })
 
 test('has Eureka hear of every change to its rows', () => {
@@ -432,4 +460,14 @@ test('takes a package’s Core ML models, but leaves those it only copies', asyn
   expect(module.files.get('MobileOnWeb/CoreML/House.swift')).toContain('Bundle.module')
   expect(module.resources).toEqual([`.copy("${at}Raw")`, '.copy("MobileOnWeb/CoreML/House.mlmodelc")'])
   expect(module.lost!.map(line => line.slice(0, 65))).toEqual([expect.stringContaining('House.mlmodel'), expect.stringContaining('Done.mlmodelc')])
+})
+
+test('refuses a package from the web with files outside of it', async () => {
+  const settings = (path: string) => [{ tool: 'c', kind: { headerSearchPath: { _0: path } } }]
+  for (const [index, more] of [{ publicHeadersPath: '../../../out' }, { settings: settings('../../../out') }, { settings: settings('/out') }, { resources: [{ path: '../../../out', rule: { copy: {} } }] }].entries()) {
+    const name = `Kit${index}`, pin = packageOnWeb(name, { [`Sources/${name}/a.c`]: 'int a;' }, { targets: { [name]: more } })
+    await expect(collect(app({ [name]: name }, [pin]))).rejects.toThrow(`kit${index} says that the files of ${name} are outside the package, at `)
+  }
+  const near = packageOnWeb('Near', { 'Sources/Near/a.c': 'int a;', 'include/a.h': 'extern int a;' }, { targets: { Near: { settings: settings('../../include') } } })
+  await expect(collect(app({ Near: 'Near' }, [near]))).resolves.toBeDefined()
 })

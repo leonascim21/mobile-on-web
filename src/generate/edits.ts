@@ -55,6 +55,12 @@ public extension PurchasesDelegate {
     { file: 'AttributionFetcher.swift', from: /typealias ClosureType =[^]*?return authStatus\n/, to: 'return .notDetermined\n' },
     { file: 'ManageSubscriptionsHelper.swift', from: /typealias ClosureType =[^]*?openURLMethod\(.*\n/, to: 'application.open(url)\n' },
   ],
+  // Its button takes a picture, a font and its words from the part in Objective-C, which we have in Swift and without them.
+  'googlesignin-ios': [
+    { file: 'GoogleSignInButton.swift', from: /fatalError\("Unable to load Google icon image url[^\n]*/g, to: 'return Image(uiImage: UIGraphicsImageRenderer(size: CGSize(width: 18, height: 18)).image { _ in NSAttributedString(string: "G", attributes: [.font: UIFont.boldSystemFont(ofSize: 17), .foregroundColor: UIColor.systemBlue]).draw(at: CGPoint(x: 2, y: -1)) })' },
+    { file: 'GoogleSignInButtonStrings.swift', from: /key: (\w+), text: "No translation"/g, to: 'key: $1, text: $1' },
+    { file: 'GoogleSignInButton.swift', from: /, let dataProvider = CGDataProvider\(filename: fontURL\.path\),[^]*?return CTFontManagerRegisterGraphicsFont\(newFont, nil\)/, to: ' else { return false }\n    return CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, nil)' },
+  ],
   // These are about what an extension declares, which only Objective-C lets a class change.
   kingfisher: [
     { file: 'ImageView+Kingfisher.swift', from: /func shouldPreloadAllAnimation\(\) -> Bool \{ return true \}/, to: 'func shouldPreloadAllAnimation() -> Bool { return !(self is AnimatedImageView) }' },
@@ -159,6 +165,125 @@ final class _WatchedRows: NSMutableArray, @unchecked Sendable {
   // This stops everything until something has happened, and in a browser nothing happens until it goes on.
   promisekit: [
     { file: 'hang.swift', from: /var context = CFRunLoopSourceContext\(\)[^]*?CFRunLoopRemoveSource\([^)]*\)/, to: '_ = runLoopMode\n        fatalError("A browser can’t wait for a promise with hang()")' },
+  ],
+  // On an iPhone it changes classes as the app runs. What that is for is done in shims/Packages/RxCocoaRuntime and
+  // src/generate/proxies.ts as far as it goes. UIKit's objects aren't Foundation's here, so what holds for those is said again.
+  rxswift: [
+    { file: 'NSObject+Rx.swift', from: /\b(self\.)?base\.rx\./g, to: 'Reactive($1base).' },
+    // Only a protocol of Objective-C counts as a class itself.
+    { file: 'DelegateProxyType.swift', from: /,\s*DelegateProxy\.Delegate: AnyObject/g, to: '' },
+    { file: 'DelegateProxyType.swift', from: 'proxy === DelegateProxy.currentDelegate(', to: 'proxy === DelegateProxy._currentDelegate(' },
+    { file: 'DelegateProxy.swift', from: 'import RxSwift', to: 'import RxSwift\n    import UIKit' },
+    { file: 'DelegateProxy.swift', from: /(self\.)?_forwardToDelegate\?\.responds\(to: (\w+)\)/g, to: '$1_forwardToDelegate.map { _answers($$0, $2) }' },
+    ...['ControlTarget.swift', 'UIGestureRecognizer+Rx.swift'].map(file => ({ file, from: /let method = (?:self\.)?method\(for: ((?:self\.)?selector)\)/g, to: 'let method: Selector? = $1' })),
+    { file: 'RxCocoaObjCRuntimeError+Extensions.swift', from: /let error = self as NSError[^]*?(?=return RxCocoaObjCRuntimeError\.unknown\()/, to: '' },
+    ...['Point', 'Rect', 'Size'].map(name => ({
+      file: 'KVORepresentable+CoreGraphics.swift', from: new RegExp(`if strcmp\\(KVOValue\\.objCType, CG${name}Type\\)[^]*?self = typedValue`),
+      to: `guard KVOValue == NSValue(cg${name}: KVOValue.cg${name}Value) else { return nil }\n        self = KVOValue.cg${name}Value`,
+    })),
+    { file: 'NSObject+Rx.swift', from: /#if SWIFT_PACKAGE && !DISABLE_SWIZZLING[^\n]*/, to: '#if SWIFT_PACKAGE' },
+    { file: 'NSObject+Rx.swift', from: /!DISABLE_SWIZZLING\b/g, to: 'false' },
+    ...['NSObject+Rx.swift', 'NSObject+Rx+KVORepresentable.swift', 'NSObject+Rx+RawRepresentable.swift'].map(file => ({ file, from: /\bBase: NSObject\b/g, to: 'Base: _KeyValueCodingAndObserving' })),
+    { file: 'NSObject+Rx.swift', from: /^(?=[^]*\bReactive\b)/, to: 'import UIKit\n' },
+    { file: 'NSObject+Rx.swift', from: /(\bReactive\b[^]*)$/, to: `$1
+extension UIResponderBase: ReactiveCompatible {}
+extension UINavigationItem: ReactiveCompatible {}
+extension NSTextStorage: ReactiveCompatible {}
+
+public extension Reactive where Base: _KeyValueCodingAndObserving {
+    func observeWeakly<Value>(_ type: Value.Type, _ keyPath: String, options: KeyValueObservingOptions = [.new, .initial]) -> Observable<Value?> {
+        observe(type, keyPath, options: options, retainSelf: false)
+    }
+}
+
+public extension Reactive where Base: AnyObject {
+    var deallocating: Observable<Void> { deallocated }
+    func sentMessage(_ selector: Selector) -> Observable<[Any]> { methodInvoked(selector) }
+    func methodInvoked(_ selector: Selector) -> Observable<[Any]> {
+        print("[demo] RxCocoa can’t see calls of \\(selector) in a browser, so what waits for them never happens.")
+        return .never()
+    }
+}
+` },
+    { file: 'UIScrollView+Rx.swift', from: /castOrThrow\(NSValue\.self, (value\[2\])\)\s*guard let rawPointer = targetContentOffsetValue\.pointerValue/, to: 'castOrThrow(UInt.self, $1)\n\n                guard let rawPointer = UnsafeMutableRawPointer(bitPattern: targetContentOffsetValue)' },
+    { file: 'RxScrollViewDelegateProxy.swift', from: /(self\.)?_forwardToDelegate\?\.scrollViewDidScroll/, to: '($1_forwardToDelegate as? UIScrollViewDelegate)?.scrollViewDidScroll' },
+  ],
+  inputbaraccessoryview: [
+    // An attachment only has the picture it was given here.
+    { file: 'InputTextView.swift', from: /attachment\.image\(forBounds:[^()]*\)/g, to: 'Optional<UIImage>.none' },
+  ],
+  // A text field's placeholder is set along with its attributed one here, which would set the other again and again.
+  skyfloatinglabeltextfield: [{ file: 'SkyFloatingLabelTextField.swift', from: /(\bvar placeholder: String\? \{\s*didSet \{)/, to: '$1\n            if oldValue == placeholder { return }' }],
+  // It writes points as texts, `{0, 5}`, for UIKit to read, and puts what it made of them into objects.
+  nvactivityindicatorview: [
+    // A layout sets the frame of a view here, and its bounds follow without a word.
+    { file: 'NVActivityIndicatorView.swift', from: /public override var bounds: CGRect \{/, to: 'public override var frame: CGRect {\n        didSet { if oldValue.size != frame.size && isAnimating { setUpAnimation() } }\n    }\n\n    $&' },
+    { file: 'NVActivityIndicatorView.swift', from: /layer\.sublayers\?\.removeAll\(\)|layer\.sublayers = nil/g, to: 'layer.sublayers?.forEach { $$0.removeFromSuperlayer() }' },
+    { file: 'NVActivityIndicatorAnimationAudioEqualizer.swift', from: 'CAKeyframeAnimation()', to: 'CAKeyframeAnimation(keyPath: nil)' },
+    { file: 'NVActivityIndicatorAnimationBallTrianglePath.swift', from: /let values = NSMutableArray\(capacity: \d+\)/, to: 'var values: [Any] = []' },
+    { file: 'NVActivityIndicatorAnimationBallTrianglePath.swift', from: /let point = (?:NSCoder\.cgPoint\(for: |CGPointFromString\()(.*)\)\n/, to: 'let numbers = $1.split { "{}, ".contains($0) }.compactMap { Double($0) }, point = CGPoint(x: numbers[0], y: numbers[1])\n' },
+    { file: 'NVActivityIndicatorAnimationBallTrianglePath.swift', from: /values\.add\(NSValue\(caTransform3D: (.*)\)\)\n/, to: 'values.append($1)\n' },
+    { file: 'NVActivityIndicatorAnimationBallTrianglePath.swift', from: 'animation.values = values as [AnyObject]', to: 'animation.values = values' },
+  ],
+  // It lets go of a message with UIKit's physics, which the browser's UIKit doesn't have. This is as much of it as the file asks for.
+  swiftmessages: [
+    // A view is no NSObject here.
+    ...['AccessibleMessage.swift', 'MaskingView.swift', 'MessageView.swift'].map(file => ({ file, from: /\bNSObject\b/g, to: 'UIView' })),
+    // It takes the first of these that is there, and in a browser each seems to be.
+    { file: 'NSBundle+Extensions.swift', from: '"SwiftMessages_SwiftMessages",', to: '' },
+    { file: 'AccessibleMessage.swift', from: 'import Foundation', to: 'import UIKit' },
+    { file: 'Presenter.swift', from: 'var elements: [NSObject]', to: 'var elements: [UIView]' },
+    { file: 'SwiftMessages.swift', from: 'T.description()', to: 'String(reflecting: T.self)' },
+    { file: 'PhysicsPanHandler.swift', from: /^(?=[^]*\bUIDynamicAnimator\b)([^]*)$/, to: `$1
+class UIDynamicBehavior {
+    var action: (() -> Void)?
+    func step(_ time: CGFloat) {}
+}
+
+final class UIDynamicItemBehavior: UIDynamicBehavior {
+    var allowsRotation = true
+    private weak var item: UIView?
+    private var speed = CGPoint.zero, turning: CGFloat = 0
+    init(items: [UIView]) { item = items.first }
+    func addLinearVelocity(_ velocity: CGPoint, for item: UIView) { speed.x += velocity.x; speed.y += velocity.y }
+    func addAngularVelocity(_ velocity: CGFloat, for item: UIView) { turning += velocity }
+    override func step(_ time: CGFloat) {
+        guard let item, speed != .zero || turning != 0 else { return }
+        item.center = CGPoint(x: item.center.x + speed.x * time, y: item.center.y + speed.y * time)
+        item.transform = item.transform.rotated(by: turning * time)
+    }
+}
+
+final class UIAttachmentBehavior: UIDynamicBehavior {
+    var anchorPoint: CGPoint
+    private weak var item: UIView?
+    private let offset: UIOffset
+    init(item: UIView, offsetFromCenter offset: UIOffset, attachedToAnchor point: CGPoint) {
+        self.item = item
+        self.offset = offset
+        anchorPoint = point
+    }
+    override func step(_ time: CGFloat) { item?.center = CGPoint(x: anchorPoint.x - offset.horizontal, y: anchorPoint.y - offset.vertical) }
+}
+
+final class UIDynamicAnimator {
+    private var behaviors: [UIDynamicBehavior] = []
+    private var timer: Timer?
+    init(referenceView: UIView) {
+        timer = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            for behavior in self.behaviors {
+                behavior.step(1 / 60)
+                behavior.action?()
+            }
+        }
+    }
+    func addBehavior(_ behavior: UIDynamicBehavior) { behaviors.append(behavior) }
+    func removeBehavior(_ behavior: UIDynamicBehavior) { behaviors.removeAll { $0 === behavior } }
+    func removeAllBehaviors() { behaviors = [] }
+    deinit { timer?.invalidate() }
+}
+` },
   ],
 }
 edits['lottie-spm'] = edits['lottie-ios']!

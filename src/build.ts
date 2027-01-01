@@ -10,6 +10,7 @@ import { type Gone, modulesFor, nameInSwift, placeOf, type Source } from './gene
 import { compiledLines, inSdk, isGiven } from './generate/conditions.ts'
 import { withoutWeights } from './generate/coreml.ts'
 import { manifest, traitsFor, usesRounded } from './generate/package.ts'
+import { podResources } from './generate/pods.ts'
 import { asOnPhone, asOnWeb } from './generate/source.ts'
 import { choosePins, type Wanted } from './generate/web.ts'
 import { overflowsIn, widen } from './generate/wide.ts'
@@ -18,10 +19,11 @@ import { builtName, isInterface } from './interface.ts'
 import { describeMissing, describePlaces, describeSecrets, inspect, type Missing, type Place, type Report } from './inspect.ts'
 import { policyFor } from './live.ts'
 import { closePages } from './pages.ts'
+import { isWithin } from './paths.ts'
 import { serve } from './preview.ts'
 import { count, notices, reportFor } from './report.ts'
 import { CommandError, run } from './run.ts'
-import { available, simulated } from './runtime.ts'
+import { available, simulated, working } from './runtime.ts'
 import { isSetUp } from './setup.ts'
 import { readSound, type Sound, soundKinds } from './sound/files.ts'
 import { blank, importedModule } from './swift.ts'
@@ -42,6 +44,8 @@ const shell = new URL('../shell/', import.meta.url)
 
 /** Makes a folder hold exactly these files. One that is already right isn't touched, so it isn't compiled again. */
 export function sync(folder: string, files: Map<string, string | Uint8Array>) {
+  // Some of the names are from packages and pods, which anybody can have written.
+  for (const name of files.keys()) if (!resolve(folder, name).startsWith(resolve(folder) + sep)) throw new Error(`A file of the app or of its packages would be written outside the build’s folder: ${name}`)
   if (existsSync(folder)) {
     for (const name of readdirSync(folder, { recursive: true, encoding: 'utf8' })) {
       const path = join(folder, name)
@@ -91,15 +95,20 @@ const readWidened = (folder: string): Widened => {
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
 }
 
-/** Widens what the compiler said is too big for an `Int`. False when there was nothing to do. */
-function widenIn(folder: string, output: string): boolean {
+/**
+ * Widens what the compiler said is too big for an `Int`. False when there was nothing to do. `written` has the files of the
+ * package, and `times` how often something was widened in a line: one calculation can be inside another, but not without an
+ * end, and code can have the compiler name a line that isn't the one at fault.
+ */
+function widenIn(folder: string, output: string, written: Set<string>, times: Map<string, number>): boolean {
   const done = readWidened(folder)
   let changed = false
-  for (const [name, places] of overflowsIn(output)) {
+  for (const [name, places] of overflowsIn(output, written)) {
     const file = join(folder, 'Sources', name)
-    if (!existsSync(file)) continue
-    const text = readFileSync(file, 'utf8'), result = widen(text, places)
+    if (!isWithin(file, join(folder, 'Sources'))) continue
+    const text = readFileSync(file, 'utf8'), again = places.filter(({ line }) => (times.get(`${name}:${line}`) ?? 0) < 5), result = widen(text, again)
     if (!result) continue
+    for (const line of new Set(again.map(one => one.line))) times.set(`${name}:${line}`, (times.get(`${name}:${line}`) ?? 0) + 1)
     writeFileSync(file, result.text)
     const before = done[name]?.text === text ? done[name] : undefined
     done[name] = { hash: before?.hash ?? hashOf(text), text: result.text, cut: [...new Set([...before?.cut ?? [], ...result.cut])].sort((a, b) => a - b) }
@@ -115,7 +124,8 @@ const cutIn = (folder: string) => Object.entries(readWidened(folder))
 
 const codeOf = (modules: Source[]) => modules.flatMap(module => [...module.files.values()]).filter(content => typeof content === 'string').map(blank)
 
-function writePackage(folder: string, modules: Source[]) {
+/** Writes the package to compile. Returns its files, by their places in `Sources`. */
+function writePackage(folder: string, modules: Source[]): Set<string> {
   const { frameworks } = home()
   const files = new Map<string, string | Uint8Array>()
   for (const module of modules) for (const [name, content] of module.files) {
@@ -136,10 +146,11 @@ function writePackage(folder: string, modules: Source[]) {
     // The versions swiftui-web is tested with.
     writeFileSync(join(folder, 'Package.resolved'), pins)
   }
+  return new Set([...files.keys()].map(name => name.split(sep).join('/')))
 }
 
 /** Compiles the package. Returns the folder with the page's files. */
-async function compile(folder: string, product: string, fast: boolean): Promise<string> {
+async function compile(folder: string, product: string, fast: boolean, written: Set<string>): Promise<string> {
   const { swift, sdks, sdkName, packageOptions } = home()
   const release = [
     '-c', 'release', '-Xswiftc', '-Osize',
@@ -159,6 +170,7 @@ async function compile(folder: string, product: string, fast: boolean): Promise<
   }
   const args = ['package', ...packageOptions, '--swift-sdks-path', sdks, '--swift-sdk', sdkName, ...(fast ? [] : release),
     'js', '--product', product, '--use-cdn', '--debug-info-format', 'none']
+  const times = new Map<string, number>()
   for (let output = '', done = false; !done;) {
     try {
       output = await run(swift, args, {
@@ -169,8 +181,7 @@ async function compile(folder: string, product: string, fast: boolean): Promise<
     } catch (error) {
       if (!(error instanceof CommandError)) throw error
       output = error.output
-      // A widened calculation isn't too big again, so this ends.
-      if (!widenIn(folder, output)) throw new Error(explain(output))
+      if (!widenIn(folder, output, written, times)) throw new Error(explain(output, written))
       shown = -1
     } finally {
       if (isTerminal) process.stdout.write('\r\u001b[K')
@@ -215,6 +226,59 @@ export function leftOut(output: string): string[] {
  */
 const copy = (from: string, to: string, leftOut?: RegExp) => cpSync(realpathSync(from), to, { recursive: true, dereference: true, filter: path => existsSync(path) && !leftOut?.test(path) })
 
+/**
+ * Sees to it that no catalog names a file outside of its own module, which the script would put into the demo, or write to
+ * such a place. A set of a package or pod from the web only has files that are in it. One of the project can name another
+ * file of it, and gets a copy. Returns what was left out, for the report.
+ */
+export function withoutNamesOut(staged: string): string[] {
+  const lost: string[] = []
+  const look = (folder: string, whole: string, isFromWeb: boolean) => {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) if (entry.isDirectory()) look(join(folder, entry.name), whole, isFromWeb)
+    // Asked for by its name, as the script does: a Mac's disk also has it then if it is written in another way.
+    const file = join(folder, 'Contents.json')
+    if (!/\.xcassets(?:\/|$)/i.test(folder) || !existsSync(file)) return
+    const place = relative(whole, folder), module = whole === join(staged, '3-app') ? '' : ` of ${basename(whole)}`
+    const allowed = (name: unknown): string | undefined => {
+      if (typeof name !== 'string' || !name || name.includes('\0')) return undefined
+      if (!/[/\\]/.test(name)) return name === '.' || name === '..' ? undefined : name
+      const path = resolve(folder, name)
+      if (isFromWeb || !path.startsWith(whole + sep) || !existsSync(path) || !statSync(path).isFile()) return undefined
+      const own = `${hashOf(path).slice(0, 8)}-${basename(path)}`
+      cpSync(path, join(folder, own))
+      return own
+    }
+    const check = (value: any): void => {
+      if (!value || typeof value !== 'object') return
+      if (!Array.isArray(value) && Object.hasOwn(value, 'filename')) {
+        const name = allowed(value.filename)
+        if (name === undefined && value.filename) lost.push(`A file of \`${place}\`${module} is missing: \`${String(value.filename).replaceAll('`', "'")}\` isn’t the name of a file in there.`)
+        if (name === undefined) delete value.filename
+        else value.filename = name
+      }
+      Object.values(value).forEach(check)
+    }
+    let contents: unknown
+    try { check(contents = JSON.parse(readFileSync(file, 'utf8'))) } catch { lost.push(`\`${place}\`${module} is missing: its Contents.json can’t be read.`); contents = {} }
+    // Written again in any case, so that the script reads nothing else in it than what was looked at here.
+    rmSync(file, { recursive: true })
+    writeFileSync(file, JSON.stringify(contents))
+  }
+  for (const [kind, isFromWeb] of [['1-web', true], ['2-own', false]] as const) {
+    const folder = join(staged, kind)
+    if (existsSync(folder)) for (const name of readdirSync(folder)) look(join(folder, name), join(folder, name), isFromWeb)
+  }
+  if (existsSync(join(staged, '3-app'))) look(join(staged, '3-app'), join(staged, '3-app'), false)
+  return lost
+}
+
+/**
+ * The frameworks that only pretend to work here, by what the app and its own modules import. What a package from the web has
+ * them for, the app may never use.
+ */
+export const simulatedFor = (modules: Pick<Source, 'imports' | 'from' | 'isPretended'>[]): string[] =>
+  modules.filter(module => !module.from && !module.isPretended).flatMap(module => module.imports).filter(one => simulated.has(one) && !one.startsWith('_'))
+
 /** The pictures, colors and data of packages that the demo shows another one for, because all of its catalogs become one. */
 export function takenNames(staged: string, modules: Pick<Source, 'name' | 'from'>[]): string[] {
   const lost: string[] = [], seen = new Map<string, string>()
@@ -236,6 +300,22 @@ export function takenNames(staged: string, modules: Pick<Source, 'name' | 'from'
     }
   }
   return lost
+}
+/** The browser's UIKit finds a picture by its name in a catalog only, and libraries often have theirs as files. */
+export function addLoosePictures(folder: string, files: string[], catalog: string): void {
+  const sets = new Map<string, { file: string, scale: number }[]>()
+  for (const file of files) {
+    const [, name, scale = '1'] = /([^/]+?)(?:@([123])x)?(?:~iphone)?\.(?:png|jpe?g|svg)$/i.exec(file) ?? []
+    if (!name || /\.(?:xcassets|lproj)\/|~ipad\./.test(file)) continue
+    const set = sets.get(name) ?? sets.set(name, []).get(name)!
+    if (!set.some(one => one.scale === Number(scale))) set.push({ file, scale: Number(scale) })
+  }
+  for (const [name, all] of sets) {
+    const set = join(catalog, `${name}.imageset`)
+    mkdirSync(set, { recursive: true })
+    for (const { file } of all) cpSync(join(folder, file), join(set, basename(file)))
+    writeFileSync(join(set, 'Contents.json'), JSON.stringify({ images: all.map(({ file, scale }) => ({ filename: basename(file), idiom: 'universal', scale: `${scale}x` })), info: { author: 'xcode', version: 1 } }))
+  }
 }
 const isNamespace = (folder: string) => {
   const contents = join(folder, 'Contents.json')
@@ -267,7 +347,8 @@ async function addResources(report: Report, modules: Source[], work: string, out
   for (const module of modules) for (const name of module.files.keys()) {
     if (/\.xcassets\//.test(name)) cpSync(join(work, 'package/Sources', module.name, name), join(staged, module.from ? '1-web' : '2-own', module.name, name))
   }
-  const lost = takenNames(staged, modules)
+  for (const module of modules) if (module.isPod) addLoosePictures(join(work, 'package/Sources', module.name), [...module.files.keys()].filter(file => file.includes(`/${podResources}/`)), join(staged, module.from ? '1-web' : '2-own', module.name, 'Loose.xcassets'))
+  const lost = [...withoutNamesOut(staged), ...takenNames(staged, modules)]
   const products = join(work, 'package/.build/out/Products', `${fast ? 'Debug' : 'Release'}-webassembly-wasm32`)
   // A bundle of a package that the app had in an earlier build can still be there.
   for (const { name } of modules) {
@@ -282,6 +363,14 @@ async function addResources(report: Report, modules: Source[], work: string, out
         return false
       },
     })
+  }
+  // The files of pods are in the app itself, or in bundles of their own there.
+  for (const { name, files, isPod } of modules) if (isPod) for (const file of files.keys()) {
+    const place = file.split(`/${podResources}/`)[1], to = join(out, place ?? '')
+    if (!place || /\.xcassets\/|(?:^|\/)(?:Info\.plist|PrivacyInfo\.xcprivacy)$/.test(place) || isText.test(place)) continue
+    const from = join(work, 'package/Sources', name, file)
+    if (!existsSync(to)) cpSync(from, to)
+    else if (!readFileSync(from).equals(readFileSync(to))) lost.push(`\`${place}\` of ${name} is missing: there is another file with that name.`)
   }
   withoutWeights(out)
   // Storyboards and xibs are there as what the browser's UIKit reads.
@@ -309,7 +398,7 @@ async function addResources(report: Report, modules: Source[], work: string, out
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
 
 /** The packages from the web that are in an app. */
-const packagesIn = (modules: Source[]) => [...new Map(modules.flatMap(({ from }) => from ? [[from.identity, from] as const] : [])).values()].sort((a, b) => (a.identity < b.identity ? -1 : 1))
+const packagesIn = (modules: Source[], arePods = false) => [...new Map(modules.flatMap(({ from, isPod }) => from && !!isPod === arePods ? [[from.identity, from] as const] : [])).values()].sort((a, b) => (a.identity < b.identity ? -1 : 1))
 
 /** Goes into the addresses of a demo's files, so that a browser never mixes those of two builds. */
 export function versionOf(folder: string): string {
@@ -435,8 +524,8 @@ export const notThere = (gone: Gone) => [...gone].sort(([a], [b]) => (a < b ? -1
 interface Making { root: string, report: Report, modules: Source[], config: Config, work: string, pack: string, out: string, fast: boolean, started: number, chosen: boolean, gone: Gone }
 
 async function make({ root, report, modules, config, work, pack, out, fast, started, chosen, gone }: Making): Promise<{ out: string, check?: Check }> {
-  const { target } = report, packages = packagesIn(modules)
-  console.log(`Building ${target.name} (${count(report.swiftFiles.length)}${packages.length ? `, and ${packages.length} package${packages.length > 1 ? 's' : ''} from the web` : ''}). The first build of an app takes a while.`)
+  const { target } = report, packages = packagesIn(modules), pods = packagesIn(modules, true)
+  console.log(`Building ${target.name} (${count(report.swiftFiles.length)}${packages.length ? `, and ${packages.length} package${packages.length > 1 ? 's' : ''} from the web` : ''}${pods.length ? `, and ${pods.length} pod${pods.length > 1 ? 's' : ''}` : ''}). The first build of an app takes a while.`)
   const product = modules.find(module => module.isApp)!.name
   const { info, problem } = await infoFor(report.base, target)
   const { bundles: texts, problems } = await textsOf(report.base, target, modules, info), { languages, development } = texts[0]!
@@ -445,8 +534,7 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
     if (!language) throw new Error(`The app isn’t in ${config.language}, which mobile-on-web.json has as its "language". It is in: ${languages.join(', ')}`)
     config = { ...config, language }
   }
-  writePackage(pack, modules)
-  const compiled = await compile(pack, product, fast)
+  const compiled = await compile(pack, product, fast, writePackage(pack, modules))
 
   // Put together next to the last build and swapped in whole, so a failure leaves that one alone.
   const next = join(work, 'next'), site = join(next, 'site'), app = join(site, 'app')
@@ -462,7 +550,7 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
   const { sounds, lost } = await addResources(report, modules, work, join(app, 'assets'), fast, info, texts)
   const name = config.name ?? nameIn(texts[0]!, config.language) ?? (target.settings.INFOPLIST_KEY_CFBundleDisplayName?.match(/^[^$]+$/)?.[0] || target.name)
   const bytes = writePage(site, name, product, config, sounds, usesRounded(codeOf(modules)))
-  writeFileSync(join(site, 'NOTICES.txt'), notices(home().frameworks, join(pack, '.build/checkouts'), dirname(wasi), packages))
+  writeFileSync(join(site, 'NOTICES.txt'), notices(home().frameworks, join(pack, '.build/checkouts'), dirname(wasi), packages, pods))
   writeFileSync(join(next, 'embed.html'), readFileSync(new URL('embed.html', shell), 'utf8').replaceAll('{{name}}', () => escape(name)))
 
   const chrome = findChrome()
@@ -482,11 +570,14 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
       server.close()
     }
   }
+  // Some only have another one under a second name.
+  const replaced = modules.filter(module => module.isPretended && !['CocoaLumberjackSwift', 'CoreActionSheetPicker', 'Firebase'].includes(module.name)).map(module => module.name)
   writeFileSync(join(next, 'REPORT.md'), reportFor({
-    name, report, config, bytes, packages, chosen, lost: [...notThere(gone), ...lost, ...problem ? [problem] : [], ...problems, ...modules.flatMap(module => module.lost ?? [])], cut: cutIn(pack), wasm: readFileSync(join(app, `${product}.wasm`)), fast, check,
+    name, report, config, bytes, packages, pods, chosen, lost: [...notThere(gone), ...lost, ...problem ? [problem] : [], ...problems, ...modules.flatMap(module => module.lost ?? [])], cut: cutIn(pack), wasm: readFileSync(join(app, `${product}.wasm`)), fast, check,
     languages, development,
     unchecked: unchecked?.split('\n')[0]!.replace(/:$/, ''),
-    simulated: [...new Set([...modules.flatMap(module => module.imports).filter(one => simulated.has(one) && !one.startsWith('_')), ...modules.filter(module => module.isPretended && module.name !== 'Firebase').map(module => module.name)])].sort(),
+    simulated: [...new Set([...simulatedFor(modules), ...replaced.filter(one => !working.has(one))])].sort(),
+    rewritten: replaced.filter(one => working.has(one)).sort(),
   }))
   checkOut(out, root) // Again, because a build is long enough to put something there.
   swapIn(next, out)

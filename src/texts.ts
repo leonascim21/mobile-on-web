@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, dirname, extname, join, sep } from 'node:path'
+import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import type { Source } from './generate/modules.ts'
 import { type Json, readPlists } from './xcode/info.ts'
 import type { AppTarget } from './xcode/project.ts'
@@ -52,6 +52,9 @@ export const languageOf = (path: string): string => {
   const language = codeOf(/^(?:.*\/)?([^/]+)\.lproj(?:\/|$)/.exec(path)?.[1] ?? '')
   return language === 'mul' ? '' : language
 }
+
+/** Whether a text can be the name of a language. It becomes the name of a file, and a catalog can say anything. */
+const isLanguage = (text: string) => /^\w+(?:-\w+)*$/.test(text)
 
 /** Two names of one language: `pt_BR` and `pt-br`, `no` and `nb`. */
 export const sameLanguage = (a: string, b: string) => plain(a) === plain(b)
@@ -274,6 +277,7 @@ export async function readTexts(files: TextFile[], development: string): Promise
         const catalog = JSON.parse(decode(file.bytes))
         if (!isObject(catalog) || !isObject(catalog.strings)) throw new Error('it isn’t a string catalog')
         const own = typeof catalog.sourceLanguage === 'string' ? catalog.sourceLanguage : development
+        if (!isLanguage(own)) throw new Error(`${JSON.stringify(own)} is no language`)
         source ??= own
         // Texts that are their own keys aren't in there, but the language is.
         tableIn(tables, own, name)
@@ -282,6 +286,7 @@ export async function readTexts(files: TextFile[], development: string): Promise
           for (const [language, one] of Object.entries(isObject(entry) && isObject(entry.localizations) ? entry.localizations : {})) {
             if (!isObject(one)) continue
             try {
+              if (!isLanguage(language)) throw new Error('which is no language')
               const found = entryIn(key, one, language === own)
               if (found !== undefined) tableIn(tables, language, name).set(key, found)
             } catch (error) {
@@ -320,7 +325,7 @@ const languagesIn = (tables: Tables, development: string, others: string[] = [])
   [...new Set([development, ...tables.keys(), ...others])].filter(language => language !== '' && language !== base).sort(inOrder)
 
 /** All texts of an app, those of its packages and of the `.bundle` folders in it, each on its own. The app's come first. */
-export async function textsOf(folder: string, { resources, settings }: Pick<AppTarget, 'resources' | 'settings'>, modules: Pick<Source, 'name' | 'files' | 'from' | 'platform' | 'defaultLocalization'>[], info: Record<string, Json> = {}): Promise<{ bundles: TextBundle[], problems: string[] }> {
+export async function textsOf(folder: string, { resources, settings }: Pick<AppTarget, 'resources' | 'settings'>, modules: Pick<Source, 'name' | 'files' | 'from' | 'platform' | 'defaultLocalization' | 'isPod'>[], info: Record<string, Json> = {}): Promise<{ bundles: TextBundle[], problems: string[] }> {
   const read = (path: string): TextFile => ({ path, bytes: readFileSync(join(folder, path)) })
   const inside = (path: string) => readdirSync(join(folder, path), { recursive: true, encoding: 'utf8' }).filter(name => isText.test(name)).map(name => join(path, name))
   const region = info.CFBundleDevelopmentRegion, problems: string[] = []
@@ -338,8 +343,21 @@ export async function textsOf(folder: string, { resources, settings }: Pick<AppT
     bundles.push({ name, development: main, languages: languagesIn(kept, main), tables: kept })
   }
   for (const path of resources.filter(isTextBundle)) await add(basename(path, '.bundle'), inside(path).map(read))
-  for (const { name, files, from, platform, defaultLocalization } of modules) {
-    if (platform !== 'computer') await add(`Demo_${name}`, [...files].filter(([path]) => isText.test(path)).map(([path, content]) => ({ path: path.split(sep).join('/'), bytes: Buffer.from(content as Uint8Array) })), defaultLocalization, !!from)
+  for (const { name, files, from, platform, defaultLocalization, isPod } of modules) {
+    if (isPod) {
+      const all = [...files].filter(([path]) => isText.test(path)).map(([path, content]): TextFile => ({ path: path.split(sep).join('/'), bytes: Buffer.from(content as Uint8Array) }))
+      const bundleOf = ({ path }: TextFile) => /\/([^/]+)\.bundle\//.exec(path)?.[1]
+      for (const bundle of new Set(all.map(bundleOf))) if (bundle) await add(bundle, all.filter(file => bundleOf(file) === bundle), undefined, !!from)
+      // Without a bundle they are among the app's own, which come first.
+      const { tables, problems: found } = await readTexts(all.filter(file => !bundleOf(file)), development), taken = new Set([...app.tables.values()].flatMap(own => [...own.keys()]))
+      problems.push(...found)
+      for (const [language, own] of tables) {
+        const near = ['', base, development].includes(language) ? language : languages.find(one => sameLanguage(one, language))
+        if (near !== undefined) for (const [table, entries] of own) if (!taken.has(table)) for (const [key, entry] of entries) tableIn(app.tables, near, table).set(key, entry)
+      }
+      continue
+    }
+    if (platform !== 'computer') await add(`Demo_${name}`, [...files].filter(([path]) => isText.test(path)).map(([path, content]) => ({ path: path.split(sep).join('/'), bytes: Buffer.from(content as Uint8Array) })), defaultLocalization && isLanguage(defaultLocalization) ? defaultLocalization : undefined, !!from)
   }
   return { bundles, problems }
 }
@@ -379,6 +397,7 @@ export const pageTexts = 'page-texts'
  */
 export function writeTexts(out: string, bundles: TextBundle[]): TextsInfo {
   const write = (path: string, text: string) => {
+    if (!resolve(out, path).startsWith(resolve(out) + sep)) throw new Error(`Texts would be written outside the demo: ${path}`)
     mkdirSync(dirname(join(out, path)), { recursive: true })
     writeFileSync(join(out, path), text)
   }

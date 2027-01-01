@@ -56,8 +56,8 @@ function filesUnder(path: string): string[] {
   return readdirSync(path).filter(name => !name.startsWith('.')).flatMap(name => filesUnder(join(path, name)))
 }
 
-/** The iOS app targets of an `.xcodeproj`, with the files each one builds. */
-export function readAppTargets(xcodeproj: string, configuration = 'Debug'): AppTarget[] {
+/** An `.xcodeproj` with where its files are and what the settings of its targets come to. */
+function openProject(xcodeproj: string, configuration = 'Debug') {
   const root = dirname(xcodeproj)
   const project = parsePbxproj(readFileSync(join(xcodeproj, 'project.pbxproj'), 'utf8'))
   const objects = dict(project.objects)
@@ -95,6 +95,18 @@ export function readAppTargets(xcodeproj: string, configuration = 'Debug'): AppT
     return Object.fromEntries(Object.entries(settings).map(([name, value]) => [name, expand(value, all)]))
   }
 
+  return { root, objects, object, main, paths, targetSettings }
+}
+
+/** The files a target compiles or takes along. A localized file is a group with one child per language. */
+const filesIn = (target: Dict, object: (id: Value | undefined) => Dict): string[] => list(target.buildPhases).map(object)
+  .filter(phase => phase.isa === 'PBXSourcesBuildPhase' || phase.isa === 'PBXResourcesBuildPhase').flatMap(phase => list(phase.files).map(object))
+  .filter(entry => isForPhone(entry.platformFilter) && isForPhone(entry.platformFilters)).map(entry => text(entry.fileRef) ?? '')
+  .flatMap(reference => object(reference).isa === 'PBXVariantGroup' ? list(object(reference).children) : [reference])
+
+/** The iOS app targets of an `.xcodeproj`, with the files each one builds. */
+export function readAppTargets(xcodeproj: string, configuration = 'Debug'): AppTarget[] {
+  const { root, objects, object, main, paths, targetSettings } = openProject(xcodeproj, configuration)
   const synchronized = Object.entries(objects)
     .filter(([, item]) => dict(item).isa === 'PBXFileSystemSynchronizedRootGroup').map(([id]) => id)
 
@@ -126,19 +138,11 @@ export function readAppTargets(xcodeproj: string, configuration = 'Debug'): AppT
     const infoFile = settings.INFOPLIST_FILE && relative(root, resolve(root, expand(settings.INFOPLIST_FILE, { SRCROOT: root, PROJECT_DIR: root })))
 
     const files = new Set<string>()
-    for (const phase of list(target.buildPhases).map(object)) {
-      if (phase.isa !== 'PBXSourcesBuildPhase' && phase.isa !== 'PBXResourcesBuildPhase') continue
-      for (const entry of list(phase.files).map(object)) {
-        if (!isForPhone(entry.platformFilter) || !isForPhone(entry.platformFilters)) continue
-        const reference = text(entry.fileRef) ?? ''
-        // A localized file is a group with one child per language. A data model is a group too, with its versions.
-        for (const one of object(reference).isa === 'PBXVariantGroup' ? list(object(reference).children) : [reference]) {
-          const path = paths.get(one)
-          // A folder reference is in the app as the folder it is, and nothing in it is compiled.
-          if (path && object(one).lastKnownFileType === 'folder' && existsSync(path)) files.add(path)
-          else if (path) filesUnder(path).forEach(file => files.add(file))
-        }
-      }
+    for (const one of filesIn(target, object)) {
+      const path = paths.get(one)
+      // A folder reference is in the app as the folder it is, and nothing in it is compiled.
+      if (path && object(one).lastKnownFileType === 'folder' && existsSync(path)) files.add(path)
+      else if (path) filesUnder(path).forEach(file => files.add(file))
     }
     const owned = list(target.fileSystemSynchronizedGroups)
     for (const group of synchronized) {
@@ -173,6 +177,59 @@ export function readAppTargets(xcodeproj: string, configuration = 'Debug'): AppT
       localPackages, remotePackages, settings, otherModules, ...(infoFile ? { infoFile } : {}),
     }]
   })
+}
+
+/** What CocoaPods wrote down about a pod it has installed. The paths are from the pod's folder. */
+export interface PodTarget {
+  module: string
+  settings: Record<string, string>
+  sources: string[]
+  resources: string[]
+  bundles: Record<string, string[]>
+  /** Finished programs that come with it. */
+  frameworks: string[]
+}
+
+/** What the project that CocoaPods makes of all pods says about them. */
+export interface PodTargets {
+  /** The names of the targets that an app of the project is built with. */
+  usedBy(app: string): string[]
+  /** The pod in `folder`, as it is among the targets that are `used`. */
+  find(name: string, folder: string, used: string[]): PodTarget | undefined
+}
+
+export function podTargetsIn(xcodeproj: string): PodTargets {
+  const { objects, object, main, paths, targetSettings } = openProject(xcodeproj)
+  const targets = list(main.targets).map(object), groups = Object.entries(objects).filter(([, item]) => dict(item).isa === 'PBXGroup')
+  const usedBy = (app: string) => {
+    // An app in an abstract target has the name of that in front.
+    const target = targets.find(one => one.name === `Pods-${app}`) ?? targets.find(one => /^Pods-/.test(text(one.name) ?? '') && text(one.name)!.endsWith(`-${app}`))
+    // A target in another project is only there by its name.
+    return list(target?.dependencies).map(object).map(one => text(object(one.target).name) ?? text(one.name) ?? '')
+  }
+  const find = (name: string, folder: string, used: string[]) => {
+    const inside = (ids: string[]) => [...new Set(ids.map(id => relative(folder, paths.get(id) ?? '')))].filter(path => path && path.split(sep)[0] !== '..').sort()
+    // One that targets of the project use in different ways has a target for each, with more behind the name: `Kit-iOS15.0`,
+    // `Kit-library` or `Kit-Core-Extra`. Another pod can be called like that too, but has no files in this one's folder.
+    const [target] = targets.filter(one => (one.name === name || text(one.name)?.startsWith(`${name}-`)) && one.productType !== 'com.apple.product-type.bundle')
+      .map(one => ({ one, isOwn: one.name === name, files: inside(filesIn(one, object)).length, isForPhone: !/^(?:macosx|appletv|watch|xr)/.test(targetSettings(one).SDKROOT ?? '') }))
+      .filter(({ isOwn, files }) => isOwn || files)
+      .sort((a, b) => Number(used.includes(text(b.one.name)!)) - Number(used.includes(text(a.one.name)!)) || Number(!!b.files) - Number(!!a.files)
+        || Number(b.isForPhone) - Number(a.isForPhone) || b.files - a.files || Number(b.isOwn) - Number(a.isOwn)).map(({ one }) => one)
+    if (!target) return undefined
+    const bundles = list(target.dependencies).map(id => object(object(id).target)).filter(one => one.productType === 'com.apple.product-type.bundle')
+      .map(one => [text(one.productName) ?? '', inside(filesIn(one, object))] as const)
+    const bundled = new Set(bundles.flatMap(([, files]) => files))
+    // Only a framework has its loose resources in the target. Those of a library are copied by a script of the app.
+    const grouped = groups.filter(([, item]) => dict(item).name === 'Resources').flatMap(([, item]) => list(dict(item).children))
+    const settings = targetSettings(target), files = inside(filesIn(target, object)), sources = files.filter(file => compiled.has(extname(file)) || /\.(?:cc|cxx|s)$/i.test(file))
+    return {
+      module: moduleNameOf(text(target.name)!, settings), settings, sources,
+      resources: [...new Set([...files.filter(file => !sources.includes(file)), ...inside(grouped).filter(file => !bundled.has(file))])],
+      bundles: Object.fromEntries(bundles), frameworks: inside([...paths.keys()]).filter(path => /\.(?:xc)?framework$/.test(path)),
+    }
+  }
+  return { usedBy, find }
 }
 
 /** Finds the project in a folder: the one at the top, or else the only one below it. */

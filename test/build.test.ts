@@ -9,7 +9,7 @@ import { findChrome, tryOut } from '../src/chrome.ts'
 import { checkOut, swapIn } from '../src/demo.ts'
 import { home } from '../src/home.ts'
 import { serve } from '../src/preview.ts'
-import { run, type RunOptions } from '../src/run.ts'
+import { CommandError, run, type RunOptions } from '../src/run.ts'
 
 vi.mock('../src/run.ts', async original => ({ ...await original<object>(), run: vi.fn() }))
 vi.mock('node:fs', async original => {
@@ -169,6 +169,30 @@ test('builds one app only once at a time', async () => {
   vi.mocked(run).mockRejectedValueOnce(new Error('no compiler'))
   await expect(build(app)).rejects.toThrow('no compiler')
   await build(app)
+})
+
+test('repairs only files it wrote, whatever place the compiler names, and not for ever', async () => {
+  const mine = write('own/Mine.swift', 'let big = 5000000000 * 2\n'), usual = vi.mocked(run).getMockImplementation()!
+  let rounds = 0
+  const saying = (place: (sources: string) => string) => vi.mocked(run).mockImplementation(async (command, args, options = {}) => {
+    if (!args.includes('js')) return usual(command, args, options)
+    if (++rounds > 20) throw new Error('this never ends')
+    throw new CommandError('', `${place(join(options.cwd!, 'Sources'))}:1:11: error: arithmetic operation '5000000000 * 2' (on type 'Int') results in an overflow\n`)
+  })
+  saying(sources => `${sources}/Parts/${'../'.repeat(40)}${mine.slice(1)}`)
+  await expect(build(app)).rejects.toThrow('Mine.swift:1:11')
+  expect([readFileSync(mine, 'utf8'), rounds]).toEqual(['let big = 5000000000 * 2\n', 1])
+  // One that the build wrote, and that is a link by now.
+  write('App/Parts/Big.swift', 'let big = 5000000000 * 2\n')
+  saying(sources => { rmSync(join(sources, 'Parts/Parts/Big.swift')); symlinkSync(mine, join(sources, 'Parts/Parts/Big.swift')); return `${sources}/Parts/Parts/Big.swift` })
+  await expect(build(app)).rejects.toThrow('  Parts/Big.swift:1:11')
+  expect(readFileSync(mine, 'utf8')).toBe('let big = 5000000000 * 2\n')
+  // Always the same line, as code can have it with `#sourceLocation` or `#error`.
+  rmSync(home().builds, { recursive: true })
+  rounds = 0
+  saying(sources => `${sources}/Parts/Parts/Big.swift`)
+  await expect(build(app)).rejects.toThrow('  Parts/Big.swift:1:11')
+  expect(rounds).toBe(6)
 })
 
 test('keeps the last demo when the new one can’t be put in place', async () => {
