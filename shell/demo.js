@@ -82,14 +82,27 @@ export function demoStorage(real, prefix, launch) {
   }
 }
 
+/** The same as an object whose properties are what is saved, which code goes through with `Object.keys`. */
+export function withKeys(storage) {
+  const isSaved = key => typeof key === 'string' && !(key in storage) && storage.getItem(key) !== null
+  return new Proxy(storage, {
+    get(target, key) { return isSaved(key) ? target.getItem(key) : typeof target[key] === 'function' ? target[key].bind(target) : target[key] },
+    set(target, key, value) { target.setItem(key, value); return true },
+    has: (target, key) => key in target || isSaved(key),
+    deleteProperty(target, key) { target.removeItem(key); return true },
+    ownKeys: target => Array.from({ length: target.length }, (_, index) => target.key(index)),
+    getOwnPropertyDescriptor: (target, key) => (isSaved(key) ? { value: target.getItem(key), writable: true, enumerable: true, configurable: true } : undefined),
+  })
+}
+
 /** An address as written, and as a browser writes it: with a `/` after the host, small letters in it, and no spaces. */
 const spellings = address => { try { return [address, new URL(address).href] } catch { return [address] } }
 
-/** The saved answer for a request. `*` in its address stands for anything; without a `?` the query doesn't matter. */
+/** The saved answer for a request. `*` in its address stands for anything; without a `?` the query doesn't matter. Only a path is for any host. */
 export function answerFor(requests, url, method) {
   return requests.find(one => one.method.toUpperCase() === method.toUpperCase() && spellings(one.url).some(address => {
     const pattern = address.split('*').map(part => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')
-    return new RegExp(`^${pattern}$`).test(address.includes('?') ? url : url.split('?')[0])
+    return new RegExp(`^${address.startsWith('/') ? 'https?://[^/]+' : ''}${pattern}$`).test(address.includes('?') ? url : url.split('?')[0])
   }))
 }
 
@@ -177,10 +190,14 @@ function lookUp(requests, base, version, live = [], pages = []) {
       if (found.upgraded) once(`[demo] The app asks ${found.host} without encryption. A page can’t do that, so the demo uses https.`)
       return { url: found.url, live: found, outside: url.href }
     }
+    if (counts.test(url.hostname)) return { outside: url.href, isCount: true }
     console.warn(`[demo] No saved answer for ${method} ${url.href}\n${url.host} isn’t a live server of this demo ("live" in mobile-on-web.json).`)
     return { outside: url.href }
   }
 }
+
+/** Who only counts what people do in an app. In a demo there is nothing to count, and an app doesn't say so. */
+const counts = /(?:^|\.)(?:amplitude\.com|segment\.(?:io|com)|posthog\.com|mixpanel\.com|sentry\.io|appsflyer(?:sdk)?\.com|branch\.io|app-measurement\.com|google-analytics\.com|crashlytics\.com|datadoghq\.(?:com|eu)|bugsnag\.com|rudderlabs\.com|aptabase\.com)$/
 
 const offline = () => Object.assign(new TypeError('This demo has no internet connection'), { name: 'Offline' })
 
@@ -233,6 +250,7 @@ export function demoFetch(real, requests, base, version, live = [], pages = []) 
       const body = isRequest && !['GET', 'HEAD'].includes(method) ? await input.arrayBuffer() : undefined
       return askLive(real, base, found.live, isRequest ? { method, headers, signal, body, ...options } : options)
     }
+    if (found.isCount) return new Response('{"code":200}', { headers: { 'content-type': 'application/json' } })
     if (outside && !answer) throw offline()
     const file = await real(text ?? url), status = answer?.status ?? file.status, empty = [204, 205, 304].includes(status), body = empty ? null : await file.arrayBuffer()
     const response = new Response(body, {
@@ -487,9 +505,8 @@ export function demoXHR(prototype, requests, base, version, live = [], pages = [
   }
 }
 
-/** `WebSocket` for the live servers. Without any there is none, and to another server it fails as a lost connection does. */
+/** `WebSocket` for the live servers. To another server it fails as a lost connection does. Some code won't even start without one. */
 export function demoSocket(Real, requests, base, live = []) {
-  if (!live.length || !Real) return
   const find = lookUp(requests, base, undefined, live), Lost = lostClass(3)
   const Socket = function (address, protocols = []) {
     const { url, live: server } = find(address)
@@ -536,7 +553,7 @@ export function install({ launch, requests, version, language, live: built = [],
   if (chosen) assets.languages = [chosen]
   let kept = null
   try { kept = window.localStorage; kept.getItem('') } catch { kept = null }
-  const storage = demoStorage(kept, `${location.pathname.replace(/[^/]*$/, '')}:`, words)
+  const storage = withKeys(demoStorage(kept, `${location.pathname.replace(/[^/]*$/, '')}:`, words))
   Object.defineProperty(window, 'localStorage', { value: storage, configurable: true })
   window.fetch = demoFetch(real, requests, base, version, live, pages)
   demoXHR(XMLHttpRequest.prototype, requests, base, version, live, pages)

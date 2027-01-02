@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, extname, join, relative, resolve } from 'node:path'
+import { readManifest } from './expo/project.ts'
 import { compiledLines, isGiven } from './generate/conditions.ts'
 import { conditionsOf } from './generate/package.ts'
 import { filesUnder } from './generate/packages.ts'
@@ -44,10 +45,11 @@ export interface Report {
   otherLanguages: string[]
   /** Files Xcode compiles that are not code. A build leaves out what is in them. */
   notCompiled: string[]
-  secrets: (Place & { what: string })[]
+  secrets: Secret[]
 }
+export type Secret = Place & { what: string }
 
-const secrets: [string, RegExp][] = [
+export const secrets: [string, RegExp][] = [
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ['API key', /\b(?:sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{36,}|xox[abprs]-[A-Za-z0-9-]{10,})/],
   ['access token', /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}|\bBearer [\w.~+/-]{20,}/],
@@ -55,14 +57,18 @@ const secrets: [string, RegExp][] = [
 ]
 
 export function kindOf(folder: string): 'ios' | 'expo' | undefined {
-  const manifest = join(folder, 'package.json')
-  if (existsSync(manifest)) {
-    const { dependencies = {} } = JSON.parse(readFileSync(manifest, 'utf8'))
+  if (!existsSync(folder)) throw new Error(`There is no folder at ${resolve(folder)}`)
+  const manifest = readManifest(folder)
+  if (manifest) {
+    const { dependencies = {} } = manifest
     // An Expo project can have a generated ios folder, so this comes first.
     if (dependencies.expo) return 'expo'
+    if (dependencies['react-native']) throw new Error('This is a React Native project without Expo, which isn’t supported.')
   }
   return findXcodeproj(folder) ? 'ios' : undefined
 }
+
+export const noProject = (folder: string) => new Error(`No Xcode project or Expo app found in ${folder}`)
 
 /** What Xcode compiles and nothing here can, and storyboards and xibs that can't be read. A launch screen isn't missed: a demo has its own loading screen. */
 function notCompiled(folder: string, resources: string[]): string[] {
@@ -79,10 +85,8 @@ function codeUnder(folder: string, skipped: string[]): string[] {
 
 export function inspect(folder: string, wanted?: string): Report {
   const root = resolve(folder)
-  if (!existsSync(root)) throw new Error(`There is no folder at ${root}`)
-  if (kindOf(root) === 'expo') throw new Error('This is an Expo project. Expo isn’t supported yet, only native iOS.')
   const xcodeproj = findXcodeproj(root)
-  if (!xcodeproj) throw new Error(`No Xcode project found in ${root}`)
+  if (!xcodeproj) throw noProject(root)
 
   const targets = readAppTargets(xcodeproj)
   const names = targets.map(target => target.name).join(', ')
@@ -164,7 +168,7 @@ export function describePlaces(places: Place[]): string[] {
   return lines
 }
 
-export const describeSecrets = (secrets: Report['secrets']): string[] =>
+export const describeSecrets = (secrets: Secret[]): string[] =>
   ['Check these before you publish. Anyone who opens a demo can read what is in it:', ...secrets.map(({ file, line, what }) => `    ${file}:${line} (${what})`)]
 
 /** The report for other programs. It gets passed on, so it leaves out the build settings, which can have keys in them, and what is secret in an address. */

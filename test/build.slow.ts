@@ -19,7 +19,7 @@ beforeAll(() => {
   // Apart from the builds of a real user, and from nothing each time.
   process.env.MOBILE_ON_WEB_TEST_BUILDS = join(folder, 'builds')
 })
-afterAll(() => rmSync(folder, { recursive: true }))
+afterAll(() => rmSync(folder, { recursive: true }), 60_000)
 
 const hashes = (path: string) => execFileSync('sh', ['-c', 'find . -type f -exec sha256sum {} + | sort'], { cwd: path, encoding: 'utf8' })
 

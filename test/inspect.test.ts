@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { describe as print, inspect } from '../src/inspect.ts'
+import { describe as print, inspect, kindOf } from '../src/inspect.ts'
 import { readAppTargets } from '../src/xcode/project.ts'
 
 const fixture = new URL('../fixtures/TodoSwiftUI', import.meta.url).pathname
@@ -111,10 +111,10 @@ test('puts settings together as Xcode does, .xcconfig files included', () => {
 })
 
 test('explains projects it can’t use', () => {
-  expect(() => inspect(folder)).toThrow('No Xcode project found')
+  expect(() => inspect(folder)).toThrow('No Xcode project or Expo app found')
   expect(() => inspect(fixture, 'Nope')).toThrow('No app target named Nope. There is: Todo')
-  writeFileSync(join(folder, 'package.json'), '{ "dependencies": { "expo": "1" } }')
-  expect(() => inspect(folder)).toThrow('Expo isn’t supported yet')
+  writeFileSync(join(folder, 'package.json'), '{ "dependencies": { "react-native": "1" } }')
+  expect(() => kindOf(folder)).toThrow('without Expo')
 })
 
 test('the built command works from another folder and leaves the project alone', () => {

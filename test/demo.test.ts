@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { answerFor, argumentValues, demoFetch, demoSocket, demoSources, demoStorage, demoPlayback, demoXHR, install, languageFor, liveHosts, pagePolicy, pageStart } from '../shell/demo.js'
+import { answerFor, argumentValues, demoFetch, demoSocket, demoSources, demoStorage, demoPlayback, demoXHR, install, languageFor, liveHosts, pagePolicy, pageStart, withKeys } from '../shell/demo.js'
 import { readConfig } from '../src/config.ts'
 import { policyFor } from '../src/live.ts'
 import { closedPage, closePages } from '../src/pages.ts'
@@ -71,6 +71,24 @@ test.each([['the browser’s storage', true], ['no storage', false]])('keeps dem
   expect([one.getItem('a'), two.length]).toEqual(['1', 0])
 })
 
+test('what only counts visitors is answered without asking anyone', async () => {
+  const real = vi.fn(), warn = vi.spyOn(console, 'warn').mockImplementation(() => {}), ask = demoFetch(real, [], 'https://a.test/demo/', '1')
+  expect(await (await ask('https://us.i.posthog.com/batch/', { method: 'POST', body: '{}' })).json()).toEqual({ code: 200 })
+  await expect(ask('https://notposthog.com/')).rejects.toThrow('no internet')
+  expect([real.mock.calls.length, warn.mock.calls.length]).toEqual([0, 1])
+  warn.mockRestore()
+})
+
+test('what is saved can be gone through like the properties of an object', () => {
+  const storage = withKeys(demoStorage(fakeStorage(), '/a/:', []))
+  storage.setItem('b', '1')
+  storage.c = '2'
+  expect(Object.keys(storage).sort()).toEqual(['b', 'c'])
+  expect([storage.b, storage['c'], storage.length, 'b' in storage, 'd' in storage, storage.d]).toEqual(['1', '2', 2, true, false, undefined])
+  delete storage.b
+  expect([storage.getItem('b'), { ...storage }]).toEqual([null, { c: '2' }])
+})
+
 test('keeps what a full storage refuses until the page goes', () => {
   const real = fakeStorage(), warn = vi.spyOn(console, 'warn').mockImplementation(() => {}), storage = demoStorage(real, '/a/:', [])
   storage.setItem('a', '1')
@@ -137,7 +155,7 @@ test('requests to the site the demo is on don’t reach it either', async () => 
 test.each([
   ['https://api.example.com', 'https://api.example.com'], ['https://API.Example.com/a', 'https://api.example.com/a'], ['https://api.example.com:443/a', 'https://api.example.com/a'],
   ['https://bücher.example/a', 'https://bücher.example/a'], ['https://api.example.com/ü b?q=c d', 'https://api.example.com/ü b?q=c d'], ['https://api.example.com?q=1', 'https://api.example.com?q=1'],
-  ['https://*', 'https://api.example.com/a'], ['https://api.example.com*', 'https://api.example.com/a'], ['*/a', 'https://api.example.com/a'],
+  ['https://*', 'https://api.example.com/a'], ['https://api.example.com*', 'https://api.example.com/a'], ['*/a', 'https://api.example.com/a'], ['/a', 'https://api.example.com/a?q=1'],
 ])('finds the saved answer for %s', (url, asked) => {
   const answer = { url, method: 'GET', status: 200, file: 'a' }
   expect(answerFor([answer], new URL(asked).href, 'GET')).toBe(answer)
@@ -196,7 +214,8 @@ test('sounds, videos and web pages don’t reach the site the demo is on either'
   await inner.fetch('room.js')
   expect(fetched.at(-1)).toBe('https://me.example/demo/app/assets/Page/room.js?v=abc')
   await expect(inner.fetch('https://me.example/api')).rejects.toThrow('no internet connection')
-  expect([window.WebSocket, window.RTCPeerConnection]).toEqual([undefined, undefined])
+  expect(window.RTCPeerConnection).toBeUndefined()
+  expect(new window.WebSocket('wss://api.example.com/').readyState).toBe(3)
   warn.mockRestore()
   vi.unstubAllGlobals()
 })
@@ -594,11 +613,11 @@ test('a worker from a file runs from a blob, and finds what is next to its file,
   expect(made.at(-1)!.code).toBe('blob:https://me.example/1')
 })
 
-test('a WebSocket only exists with live servers, and only reaches them', async () => {
+test('a WebSocket only reaches live servers', async () => {
   const { stop } = listen(), opened: unknown[][] = []
   class Real { constructor(...all: unknown[]) { opened.push(all) } }
-  expect(demoSocket(Real, [], me)).toBeUndefined()
-  const Socket = demoSocket(Real, [], me, [host('api.example.com')])!
+  expect(new (demoSocket(Real, [], me))('wss://api.example.com/feed')).not.toBeInstanceOf(Real)
+  const Socket = demoSocket(Real, [], me, [host('api.example.com')])
   expect(new Socket('ws://api.example.com/feed', ['json'])).toBeInstanceOf(Real)
   expect(opened).toEqual([['wss://api.example.com/feed', ['json']]])
   const heard: unknown[] = [], lost = new Socket('wss://other.example/')

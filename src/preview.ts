@@ -21,8 +21,13 @@ export async function serve(folder: string, port = 0): Promise<{ url: string, se
     }
     if (path === root) path = join(root, 'index.html')
     if (!path.startsWith(root + sep) || !existsSync(path) || !statSync(path).isFile()) return void response.writeHead(404).end('Not found')
-    response.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream', 'content-length': statSync(path).size, 'cache-control': 'no-cache' })
-    createReadStream(path).pipe(response)
+    const { size } = statSync(path), head = { 'content-type': types[extname(path)] ?? 'application/octet-stream', 'cache-control': 'no-cache', 'accept-ranges': 'bytes' }
+    // Without this a browser can't jump to another place in a sound or a film.
+    const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '') ?? []
+    if (!from) return void createReadStream(path).pipe(response.writeHead(200, { ...head, 'content-length': size }))
+    const start = Number(from), end = Math.min(to ? Number(to) : Infinity, size - 1)
+    if (start > end) return void response.writeHead(416, { 'content-range': `bytes */${size}` }).end()
+    createReadStream(path, { start, end }).pipe(response.writeHead(206, { ...head, 'content-length': end - start + 1, 'content-range': `bytes ${start}-${end}/${size}` }))
   })
   await new Promise<void>((done, fail) => {
     server.once('error', (error: NodeJS.ErrnoException) => fail(error.code === 'EADDRINUSE' ? new Error(`Port ${port} is taken. Pick another with --port.`) : error))

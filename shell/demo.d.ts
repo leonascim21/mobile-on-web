@@ -3,6 +3,7 @@ export interface Live { host: string, cookies: boolean }
 export function argumentValues(list: string[]): Record<string, { string: { _0: string } } | { array: { _0: { string: { _0: string } }[] } }>
 export function languageFor(asked: string, languages: string[]): string | undefined
 export function demoStorage(real: Storage | null, prefix: string, launch: string[]): Storage
+export function withKeys(storage: Storage): Storage
 export function answerFor(requests: Answer[], url: string, method: string): Answer | undefined
 export function liveHosts(live: Live[], page: { search: string, host: string }): Live[]
 export function pagePolicy(live: Live[], base: string): string
@@ -12,6 +13,6 @@ export function demoFetch(real: typeof fetch, requests: Answer[], base: string, 
 export function demoSources(prototype: object, requests: Answer[], base: string, version?: string, live?: Live[], real?: typeof fetch): void
 export function demoFrames(prototype: object, window: object, policy: string): void
 export function demoXHR(prototype: object, requests: Answer[], base: string, version?: string, live?: Live[], pages?: string[]): void
-export function demoSocket(Real: unknown, requests: Answer[], base: string, live?: Live[]): (new (address: string, protocols?: string[]) => any) | undefined
+export function demoSocket(Real: unknown, requests: Answer[], base: string, live?: Live[]): new (address: string, protocols?: string[]) => any
 export function demoPlayback(prototype: object, page: EventTarget): () => void
 export function install(setup: { launch: string[], requests: Answer[], version: string, language?: string, live?: Live[], pages?: string[] }): { args: string[], silence: () => void }

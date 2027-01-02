@@ -6,7 +6,7 @@ const files = ['.mobile-on-web', 'REPORT.md', 'embed.html', 'preview.png', 'site
 /** Where a new demo waits until all of it is there. One that is left over is from a build that was stopped. */
 const waiting = '.mobile-on-web-new'
 
-const isDemo = (folder: string) => existsSync(join(folder, 'site/app.html'))
+export const isDemo = (folder: string) => existsSync(join(folder, 'site/app.html'))
   && existsSync(join(folder, 'REPORT.md')) && /^# .* on the web\n/.test(readFileSync(join(folder, 'REPORT.md'), 'utf8'))
 
 /** The page to show for a folder: the demo itself, or the project it was made from. */

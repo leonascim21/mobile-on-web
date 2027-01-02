@@ -1,8 +1,13 @@
 # mobile-on-web
 
-Turn a native iOS project into a demo that runs in the browser.
+Turn a native iOS or Expo project into a demo that runs in the browser.
 
-mobile-on-web compiles your app's own Swift code to WebAssembly with the official Swift compiler. Apple's frameworks are replaced by browser versions with the same names, from [swiftui-web](https://github.com/iamcgn/swiftui-web). The result is a folder of static files that you can put on a website, so people can try the app without installing it.
+The demo is your app's own code, not a copy someone wrote:
+
+- **Native iOS:** your Swift code is compiled to WebAssembly with the official Swift compiler. Apple's frameworks are replaced by browser versions with the same names, from [swiftui-web](https://github.com/iamcgn/swiftui-web).
+- **Expo:** your JavaScript or TypeScript code is built with your project's own version of Expo. It looks and behaves as it does on an iPhone, not like a website. See [Expo apps](#expo-apps).
+
+The result is a folder of static files that you can put on a website, so people can try the app without installing it.
 
 You don't need Xcode, a Mac or a simulator. Your project is only read, never changed.
 
@@ -11,7 +16,7 @@ You don't need Xcode, a Mac or a simulator. Your project is only read, never cha
 You need macOS or Linux and Node 22 or newer. See [Requirements](#requirements) for the rest.
 
 ```sh
-npx mobile-on-web setup              # once: installs the Swift compiler and the browser frameworks
+npx mobile-on-web setup              # once, and not for Expo: installs the Swift compiler and the browser frameworks
 npx mobile-on-web inspect ./MyApp    # says what the app uses and what has no browser version
 npx mobile-on-web build ./MyApp      # makes the demo in ./MyApp-web
 npx mobile-on-web preview ./MyApp    # opens it at http://127.0.0.1:8080
@@ -19,9 +24,9 @@ npx mobile-on-web preview ./MyApp    # opens it at http://127.0.0.1:8080
 
 `setup` says what it will install and asks first. Everything goes into `~/.mobile-on-web`.
 
-`inspect` takes a moment and compiles nothing. It compares framework names only, so a build can still find something missing.
+`inspect` takes a moment and compiles nothing. It compares the names of frameworks and packages only, so a build can still find something missing.
 
-A full build takes a while. For the open-source app Gosma (99 Swift files) it took 10 to 16 minutes on 4 cores, and the app came to 22 MB of WebAssembly before compression, about 6.5 MB with Brotli. Use `--fast` while you are trying things out. It skips the optimizer, so the files are several times bigger. Don't publish a fast build.
+An Expo app builds in under a minute. A native one takes a while. For the open-source app Gosma (99 Swift files) it took 10 to 16 minutes on 4 cores, and the app came to 22 MB of WebAssembly before compression, about 6.5 MB with Brotli. Use `--fast` while you are trying things out. It doesn't make the files small, so those of a native app are several times bigger. Don't publish a fast build.
 
 ## What you get
 
@@ -43,7 +48,7 @@ Building again replaces the whole output folder. If the folder has the project o
 
 Upload the `site` folder to any static host. All addresses in it are relative, so it can be in any folder. It has to come from a web server: opening `index.html` from your disk doesn't work.
 
-- Turn on Brotli or gzip compression for `.wasm` files if your host doesn't do it by itself.
+- Turn on Brotli or gzip compression for `.wasm` and `.js` files if your host doesn't do it by itself.
 - Some hosts limit the size of a single file. `REPORT.md` says how big the app is.
 - Keep `site/NOTICES.txt`. It has the licences of what the demo is made of.
 
@@ -54,11 +59,13 @@ To embed it in another page, copy the code from `embed.html` and change the addr
   width="460" height="930" loading="lazy" allow="clipboard-write" style="border: 0"></iframe>
 ```
 
+If you add the `sandbox` attribute to the frame, it needs `allow-scripts` and `allow-same-origin`.
+
 The demo has a plain phone frame around it when the page is at least 450 pixels wide and 500 pixels high, with the screen size, status bar and home indicator of an iPhone 17 Pro. The app sees them as its safe area, as on an iPhone. On a smaller page, or with `?frame=0`, there is only the app, and it gets the whole page.
 
 ## Start on another screen
 
-If your app reads launch arguments, you can use them to open a certain screen or load sample data. Pass them in the address with `?args=`:
+For an Expo app see [below](#expo-apps). If your native app reads launch arguments, you can use them to open a certain screen or load sample data. Pass them in the address with `?args=`:
 
 ```
 https://example.com/site/?args=-screen%20settings
@@ -85,6 +92,78 @@ https://example.com/site/?lang=de
 
 In Arabic, Hebrew and other right-to-left languages the screens are mirrored, in SwiftUI and in UIKit.
 
+## Expo apps
+
+Everything above works for Expo projects too, and they don't need `setup`. Demos work with Expo SDK 50 and later. Most was tested with 51, 54 and 58, with Expo Router and with React Navigation.
+
+**What your code sees**
+
+Your own code runs as on an iPhone: `Platform.OS` is `ios`, and a file that ends in `.ios.tsx` or `.native.tsx` is used instead of the plain one. Files that end in `.web.tsx` are left out if there is another. The packages you use run their versions for browsers. Where a package has none, or one that doesn't look like iOS, mobile-on-web has its own for the most used ones.
+
+**Packages**
+
+If your project has its `node_modules`, the build uses them and changes nothing in there. If not, it installs them in `~/.mobile-on-web`, in the versions of your lock file, with the npm, yarn, pnpm or bun it is for. Scripts that packages run when they are installed don't run, except for `patch-package`. `react-native-web` and `react-dom` are added for the demo if your project doesn't have them. An app in a monorepo needs its packages to be installed.
+
+Your settings count as well: `app.json` or `app.config`, `metro.config`, `babel.config` and the `.env` files. They are code of yours that runs on your computer, as in any build with Expo.
+
+**Another screen**
+
+With Expo Router, or with links set up in React Navigation, add `?path=` to the address of the demo, or set `path` in `mobile-on-web.json`:
+
+```
+https://example.com/site/?path=/settings
+```
+
+**What is real, and what only looks like it**
+
+`REPORT.md` names every package of your app that isn't what it is on a phone, and what happens instead. The most used ones:
+
+| | In a demo |
+| --- | --- |
+| React Native's own views, alerts, lists, gestures, Reanimated, React Navigation, Expo Router, bottom sheets | Work and look as on an iPhone: with the iOS 26 look from SDK 54 on, and the one before it for older apps |
+| Files, SQLite, MMKV, AsyncStorage, SecureStore | Work, and stay in the visitor's browser. Nothing is encrypted |
+| Sound, films, speech, Lottie, Skia, SVG | Work. Sound and films from a server need it under [`live`](#live) |
+| WebView | Shows the app's own pages. One from the internet needs a saved answer, or its host under [`live`](#live) |
+| NativeWind, Uniwind, Unistyles, Tamagui, Paper, RNEUI, Gluestack | Work, with their iPhone styles |
+| SF Symbols | Similar icons from [Lucide](https://lucide.dev). A name that has nothing like it shows a dashed square |
+| `@expo/ui`, blur, Liquid Glass, pickers, menus | Drawn for the browser. A few rare modifiers of `@expo/ui` do nothing |
+| Maps | Drawn. Coasts, countries and large cities are real, streets and small places are made up |
+| Camera, photos, contacts, calendar, location, health, sensors | Made up. Visitors can also choose their own photos and files |
+| Permissions, Face ID | Always given, and always recognises the visitor |
+| Purchases, subscriptions, Stripe, ads | Made-up products and prices. Every purchase goes through and nothing is charged |
+| Signing in with Apple or Google | Always succeeds, with a made-up person. Other services end as if the visitor cancelled |
+| Supabase, Clerk, the Firebase JS SDK | Run, but nobody can sign in and no data loads unless their server is under [`live`](#live) |
+| `@react-native-firebase` | Auth, Firestore, Storage and Functions fail with an error that says why. They can't be made live |
+| Notifications | Only while the demo is open. None come from a server |
+| Analytics, crash reports | Count and report nothing |
+| Bluetooth, NFC, haptics, work in the background | Do nothing, as if no device were near |
+
+**Good to know**
+
+- The API routes of your app (`+api.ts`) aren't in the demo. Save their answers under [`requests`](#requests), or list their server under [`live`](#live).
+- CSS files are left out, as on a phone, unless your app uses NativeWind or something like it.
+- An app in Arabic or Hebrew is mirrored if it says so itself, in `app.json` or with `I18nManager.forceRTL`.
+- `?lang=de` has the app see a phone that is set to that language. `REPORT.md` doesn't say which languages an Expo app has.
+- No keyboard is drawn. On a phone, the visitor's own one comes up. Words of the system, such as Back and Cancel, are always in English.
+- React Native's `Share` shows an iPhone's share sheet, in which only Copy does something.
+- Pictures that need request headers, and those named from the iOS asset catalog, don't load.
+- Put the demo on a host with `https`. Without it, hashes (`expo-crypto`) fail and the clipboard may not work.
+- HTML that your app gives to a WebView runs as part of the demo. Only list servers under [`live`](#live) that you trust.
+- React Native without Expo isn't supported.
+- If a build with SDK 52 or 53 can't find `query-string`, run `npm install query-string@7.1.3` in your app. Newer versions of React Navigation no longer bring it along.
+
+**When something is missing**
+
+A package with native code and nothing for a browser stops the build, which says where you use it. Write a small replacement that exports what your app needs, and name it under `overrides`:
+
+```json
+{ "overrides": { "react-native-some-scanner": "demo/scanner.js" } }
+```
+
+**Secrets**
+
+Expo puts every variable that starts with `EXPO_PUBLIC_` and that your code uses into the app. `inspect` and `build` name the ones that look like keys. In a demo on a website they are easier to find than in an app, so use a key made for the demo, or a saved answer under `requests`. Everything under `extra` in your settings is in the demo as well.
+
 ## Settings: `mobile-on-web.json`
 
 This file is optional. Put it in the project folder, or anywhere else and pass it with `--config`.
@@ -107,10 +186,11 @@ This file is optional. Put it in the project folder, or anywhere else and pass i
 
 | Setting | What it does | Default |
 |---|---|---|
-| `name` | The name on the page and the loading screen | The app's display name in Xcode's build settings, or else the target's name |
+| `name` | The name on the page and the loading screen | The app's display name in Xcode's build settings, or else the target's name. For an Expo app, its name in `app.json` |
 | `target` | The app to build, if the project has more than one. `--target` wins over it | The only app |
-| `arguments` | Launch arguments, as a list | None |
-| `language` | The language the demo starts in, such as `de`. It has to be one of the app's | The one the visitor's browser prefers, or else the app's own |
+| `arguments` | Launch arguments, as a list. Only for native apps | None |
+| `path` | The screen to open, such as `"/settings"`. Only for Expo apps | The first one |
+| `language` | The language the demo starts in, such as `de`. In a native app it has to be one of the app's | The one the visitor's browser prefers, or else the app's own |
 | `overrides` | App files to replace or leave out | None |
 | `requests` | Saved answers for network requests | None |
 | `live` | Servers the demo may really talk to | None |
@@ -119,20 +199,21 @@ Any other setting is an error, so a typo doesn't go unnoticed.
 
 ### `overrides`
 
-Replaces a Swift file of the app, or of one of its packages or pods, in the demo only. This is the way around a login, or code that can't run in a browser.
+Replaces a file of the app, or of one of its packages or pods, in the demo only. This is the way around a login, or code that can't run in a browser.
 
 - On the left is the file's path from the project folder. For a package from the web it is the path that messages show, such as `_packages/snapkit/Sources/Constraint.swift`. For a pod it starts with the pod's name: `_packages/SnapKit/Sources/Constraint.swift`.
 - On the right is your replacement, with its path from the folder `mobile-on-web.json` is in. `null` leaves the file out, which also works for code that isn't Swift, but not for pictures and other resources.
+- In an Expo app the left side is either a file of the app or the name of a package, such as `"react-native-maps"`.
 - Only files that are part of the app can be replaced. You can't add new ones.
 - Keep the replacements outside the folders Xcode compiles, or they end up in the app twice.
 
 ### `requests`
 
-A demo has no internet connection unless you list servers under [`live`](#live). A request made with `URLSession`, `Data(contentsOf:)` or `AsyncImage` gets a saved answer from this list, and so does a web page that a `WKWebView` opens. Everything else fails as if the phone were offline. The browser's console shows each request that had no answer, and `REPORT.md` lists those of the first screen.
+A demo has no internet connection unless you list servers under [`live`](#live). A request made with `URLSession`, `Data(contentsOf:)` or `AsyncImage`, or with `fetch`, `axios` or `<Image>` in an Expo app, gets a saved answer from this list, and so does a web page that a `WKWebView` opens. Everything else fails as if the phone were offline. The browser's console shows each request that had no answer, and `REPORT.md` lists those of the first screen.
 
 | Field | What it does | Default |
 |---|---|---|
-| `url` | The full address. `*` stands for any text. Without a `?` in it, the query doesn't matter | Required |
+| `url` | The full address, or only a path such as `/api/items` for an Expo app's own API routes. `*` stands for any text. Without a `?` in it, the query doesn't matter | Required |
 | `file` | The file with the answer. Needed for every request, but not sent with status 204, 205 or 304 | Required |
 | `method` | The HTTP method | `GET` |
 | `status` | The HTTP status, from 200 to 599. Pictures don't use it | `200` |
@@ -151,6 +232,7 @@ Servers the demo may really talk to. Without this setting it talks to nobody.
 
 - An entry is a host, with a port if it needs one, without `https://` and without a path. `*.example.org` stands for every name under `example.org`, but not for `example.org` itself. There is no way to allow every server. If a server sends the app on to another host, list that one too.
 - Where anyone can get a name, such as `*.vercel.app` or `*.amazonaws.com`, a wildcard is refused. Name your own server there.
+- The API routes of an Expo app (`+api.ts`) are on the server you gave `expo-router` as its `origin` in `app.json`. List that server here, or save their answers.
 - Saved answers win over live servers. That can make a demo safer: a saved answer for `https://api.example.com/*` with the method `DELETE` and the status `403` means the app can't delete anything through the demo.
 - A live server can give the demo data, pictures, sounds, videos and web pages, but never code.
 - A web view can't show the site the demo itself is on. If a wildcard also stands for that site, list the host a web view needs by itself as well.
@@ -173,9 +255,9 @@ For maps, `"live": ["tile.openstreetmap.org"]` shows OpenStreetMap's tiles. Read
 
 | Command | Option | |
 |---|---|---|
-| `setup` | | Install the Swift compiler and the browser frameworks |
+| `setup` | | Install the Swift compiler and the browser frameworks. Not needed for Expo apps |
 | | `--yes`, `-y` | Don't ask first |
-| `inspect [folder]` | | Say what an iOS app uses and what has no browser version |
+| `inspect [folder]` | | Say what an app uses and what has no browser version |
 | | `--target <name>` | The app to look at, if the project has more than one |
 | | `--config <file>` | Settings, if not `mobile-on-web.json` in the project |
 | | `--json` | Print the full report as JSON |
@@ -183,7 +265,7 @@ For maps, `"live": ["tile.openstreetmap.org"]` shows OpenStreetMap's tiles. Read
 | | `--out <folder>` | Put it somewhere else |
 | | `--config <file>` | Settings, if not `mobile-on-web.json` in the project |
 | | `--target <name>` | The app to build, if the project has more than one |
-| | `--fast` | Skip the optimizer, for trying things out |
+| | `--fast` | Don't make it small, for trying things out |
 | `preview [folder]` | | Open a demo on this computer. Takes the project or the demo's folder. If you built with `--out`, give it that folder |
 | | `--port <number>` | 8080 unless you say otherwise |
 
@@ -262,13 +344,16 @@ An API can also exist but behave differently from Apple's. The build can't notic
 - **System:** macOS, Ubuntu 22.04, Ubuntu 24.04 or Debian 12, and Linux systems made from those Ubuntu versions. On Windows, use WSL. So far it has only been tried on Ubuntu 24.04 with an x64 processor.
 - **Node:** 22 or newer.
 - **Tools:** `curl`, `tar`, `git` and `python3`. On Linux the Swift compiler also needs [some system libraries](https://www.swift.org/install/linux).
+- **For Expo apps** only Node is needed, and the package manager your project uses.
 - **Chrome, Chromium or Edge:** optional, to check the finished demo.
-- **Disk:** about 4 GB after `setup`, and more while it installs. Each app adds about 1 to 2.5 GB of build files in `~/.mobile-on-web/builds`.
+- **Disk:** about 4 GB after `setup`, and more while it installs. Each native app adds about 1 to 2.5 GB of build files in `~/.mobile-on-web/builds`. An Expo app adds less than 100 MB, or about 400 MB if the build has to install its packages.
 - **Internet:** `setup` downloads about 1.2 GB. The first build of an app also downloads the Swift packages and pods it uses, and a few packages that every demo needs.
 
 After an update of mobile-on-web, `setup` removes the older browser frameworks it installed. To free more space, delete `~/.mobile-on-web/builds`. The next build then starts from the beginning. To remove everything, delete `~/.mobile-on-web`. Only the Swift compiler's own cache stays, in `~/.cache` on Linux, which other Swift projects use too.
 
 ## Known limits
+
+These are about native apps, except for the browsers and the size of a demo. For Expo apps, see [Expo apps](#expo-apps).
 
 **What a demo looks like**
 
@@ -327,7 +412,7 @@ After an update of mobile-on-web, `setup` removes the older browser frameworks i
 
 **Which projects can be built**
 
-- Only native iOS apps. Expo isn't supported yet.
+- Native iOS apps and Expo apps. A React Native app without Expo isn't supported.
 - Only Swift. Objective-C, C, C++ and Metal files stop the build, unless you leave them out with `null` under `overrides`.
 - Swift packages work, both local ones and those from the web, with C code and macros in them. The build uses the versions in the project's `Package.resolved`. Without that file it chooses versions as Xcode would, and the report says so. What it can't use is code in Objective-C and finished binaries, which some packages are made of. It then stops and says which package it is, and where the app uses it. Code that an app keeps behind `#if canImport` for such a package is left out instead, and the report says so.
 - Only build projects and packages you trust. Macros of a package run on your computer, as in Xcode, and its C code can have the compiler put a file of your computer into the demo, where every visitor can read it.

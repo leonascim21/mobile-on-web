@@ -5,7 +5,7 @@ import { brotliCompressSync, constants } from 'node:zlib'
 import type { Check } from './chrome.ts'
 import type { Config } from './config.ts'
 import { whatIsMissing } from './generate/modules.ts'
-import type { Report } from './inspect.ts'
+import type { Report, Secret } from './inspect.ts'
 import { isInterface } from './interface.ts'
 import { isLocal, reaches } from './live.ts'
 import { isWithin } from './paths.ts'
@@ -40,14 +40,14 @@ export interface Outcome {
   unchecked?: string
 }
 
-const licences = fileURLToPath(new URL('../shell/licences', import.meta.url))
-const ownLicence = fileURLToPath(new URL('../LICENSE', import.meta.url))
+export const licences = fileURLToPath(new URL('../shell/licences', import.meta.url))
+export const ownLicence = fileURLToPath(new URL('../LICENSE', import.meta.url))
 
 /** `1 Swift file`, `12 Swift files`. */
 export const count = (files: number) => `${files} Swift file${files === 1 ? '' : 's'}`
 /** One from a private list has no address. */
 const link = ({ identity, url }: Pin) => (url ? `[${identity}](${publicUrl(url)})` : identity)
-const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`
+export const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`
 
 /**
  * What the first screen asked for in vain, each once and in order. Not what is after the `?`, which is often a key or the time,
@@ -60,21 +60,12 @@ const unansweredIn = (warnings: string[], { live }: Config) => [...new Set(warni
   return live.some(one => reaches(one, host)) ? [] : [`${method} ${protocol}//${host}${pathname}`]
 }))].sort()
 
-/** What a build did, for the person who made it. The same build gives the same report. */
-export function reportFor({ name, report, config, simulated, rewritten = [], cut = [], lost, bytes, wasm, fast, packages = [], pods = [], chosen, languages = [], development, check, unchecked }: Outcome): string {
-  const list = (items: string[]) => items.map(item => `- ${item}`)
-  const code = (text: string) => `\`${text.replaceAll('`', "'")}\``
-  const compressed = brotliCompressSync(wasm, { params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_LGWIN]: 24 } }).length
-  const lines = [
-    `# ${name} on the web`, '',
-    `Built from ${count(report.swiftFiles.length)} with Swift ${runtime.swift} and swiftui-web ${runtime.swiftuiWeb.commit.slice(0, 7)}.`, '',
-    '- `site/` is the demo. Put it on any static host.',
-    '- `embed.html` shows how to put it in another page.', '',
-    '## Size', '',
-    `The app is ${megabytes(bytes)}, or about ${megabytes(compressed)} from a host that compresses with Brotli.`,
-    ...(fast ? ['', '**This is a fast build, for trying things out.** Build without `--fast` before you publish: it will be several times smaller.'] : []), '',
-    '## Does it run?', '',
-  ]
+const list = (items: string[]) => items.map(item => `- ${item}`)
+const code = (text: string) => `\`${text.replaceAll('`', "'")}\``
+
+/** How opening the demo once went. */
+export function checkLines(config: Config, check?: Check, unchecked?: string): string[] {
+  const lines: string[] = []
   if (!check) lines.push(`Not checked, because ${unchecked ? `opening it in Chrome didn’t work (${unchecked})` : 'Chrome wasn’t found'}. Open it yourself before you publish.`)
   else {
     lines.push({
@@ -88,6 +79,49 @@ export function reportFor({ name, report, config, simulated, rewritten = [], cut
       lines.push('', 'Its first screen asked for these and got no answer:', '', ...list(unanswered.slice(0, 10).map(code)), ...unanswered.length > 10 ? [`- and ${unanswered.length - 10} more`] : [])
     }
   }
+  return lines
+}
+
+/** What the settings of the demo change about the app. */
+export const changedLines = (config: Config): string[] => [
+  ...[...config.overrides].map(([path, file]) => (file === null ? `\`${path}\` is left out.` : `\`${path}\` is replaced by your own version.`)),
+  ...config.requests.map(one => `${one.method} \`${one.url}\` gets a saved answer.`),
+  ...config.live.map(({ host }) => `Requests to \`${host}\` go to the real server${isLocal(host) ? ', only in a preview on this computer' : ''}.`),
+  `${config.requests.length + config.live.length ? 'All other' : 'All'} network requests fail, as if there were no connection.`,
+]
+
+/** What to know before a demo with live servers, or with secrets in it, goes on a site. */
+export function warningLines(config: Config, secrets: Secret[], check?: Check): string[] {
+  const lines: string[] = []
+  if (config.live.length) {
+    lines.push('', '## It uses real servers', '', ...list([
+      ...check ? ['The check above was made without them, so try the demo with `mobile-on-web preview`.'] : [],
+      'Each server has to allow the address the demo is on (`Access-Control-Allow-Origin: https://your-site`), not that of a page that embeds it. To try it out, also `http://127.0.0.1:8080`. When one refuses, the browser’s console says what is missing.',
+      'What visitors do there is real, and anyone can send what the app sends, also without the demo.',
+    ]))
+  }
+  if (secrets.length) {
+    lines.push('', config.live.length ? '## Take these out before you publish' : '## Check before you publish', '',
+      `Anyone who opens the demo can read what is compiled into it.${config.live.length ? ' With a key of a live server they can use it themselves, at your cost.' : ''} These look like secrets:`, '',
+      ...list(secrets.map(one => `\`${one.file}:${one.line}\` (${one.what})`)))
+  }
+  return lines
+}
+
+/** What a build did, for the person who made it. The same build gives the same report. */
+export function reportFor({ name, report, config, simulated, rewritten = [], cut = [], lost, bytes, wasm, fast, packages = [], pods = [], chosen, languages = [], development, check, unchecked }: Outcome): string {
+  const compressed = brotliCompressSync(wasm, { params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_LGWIN]: 24 } }).length
+  const lines = [
+    `# ${name} on the web`, '',
+    `Built from ${count(report.swiftFiles.length)} with Swift ${runtime.swift} and swiftui-web ${runtime.swiftuiWeb.commit.slice(0, 7)}.`, '',
+    '- `site/` is the demo. Put it on any static host.',
+    '- `embed.html` shows how to put it in another page.', '',
+    '## Size', '',
+    `The app is ${megabytes(bytes)}, or about ${megabytes(compressed)} from a host that compresses with Brotli.`,
+    ...(fast ? ['', '**This is a fast build, for trying things out.** Build without `--fast` before you publish: it will be several times smaller.'] : []), '',
+    '## Does it run?', '',
+  ]
+  lines.push(...checkLines(config, check, unchecked))
   if (packages.length) {
     lines.push('', '## Packages from the web', '', ...chosen ? ['The project has no `Package.resolved`, so these versions were chosen by the first build on this computer. Another one can get newer ones.', ''] : [],
       ...list(packages.map(one => `${link(one)} ${one.version ?? one.revision.slice(0, 12)}`)))
@@ -97,10 +131,7 @@ export function reportFor({ name, report, config, simulated, rewritten = [], cut
   lines.push(...list([
     ...simulated.map(module => `${module} is simulated.`),
     ...rewritten.map(module => `${module} works, but is a version made for the browser, so details can differ.`),
-    ...[...config.overrides].map(([path, file]) => (file === null ? `\`${path}\` is left out.` : `\`${path}\` is replaced by your own version.`)),
-    ...config.requests.map(one => `${one.method} \`${one.url}\` gets a saved answer.`),
-    ...config.live.map(({ host }) => `Requests to \`${host}\` go to the real server${isLocal(host) ? ', only in a preview on this computer' : ''}.`),
-    `${config.requests.length + config.live.length ? 'All other' : 'All'} network requests fail, as if there were no connection.`,
+    ...changedLines(config),
     // Why a storyboard or xib isn't there is among what is lost.
     ...report.notCompiled.filter(file => !isInterface(file)).map(whatIsMissing),
     ...cut.map(place => `A number in \`${place}\` doesn’t fit in a browser’s \`Int\` and is a smaller one. \`Int64\` holds it.`),
@@ -112,20 +143,12 @@ export function reportFor({ name, report, config, simulated, rewritten = [], cut
   if (languages.length > 1) {
     lines.push('', `The app is in ${languages.join(', ')}. The demo shows ${config.language ? `${config.language}, as mobile-on-web.json says` : `the one the visitor’s browser prefers, or else ${development}`}. Add \`?lang=${languages.find(one => one !== (config.language ?? development))}\` to the address to see another one.`)
   }
-  if (config.live.length) {
-    lines.push('', '## It uses real servers', '', ...list([
-      ...check ? ['The check above was made without them, so try the demo with `mobile-on-web preview`.'] : [],
-      'Each server has to allow the address the demo is on (`Access-Control-Allow-Origin: https://your-site`), not that of a page that embeds it. To try it out, also `http://127.0.0.1:8080`. When one refuses, the browser’s console says what is missing.',
-      'What visitors do there is real, and anyone can send what the app sends, also without the demo.',
-    ]))
-  }
-  if (report.secrets.length) {
-    lines.push('', config.live.length ? '## Take these out before you publish' : '## Check before you publish', '',
-      `Anyone who opens the demo can read what is compiled into it.${config.live.length ? ' With a key of a live server they can use it themselves, at your cost.' : ''} These look like secrets:`, '',
-      ...list(report.secrets.map(one => `\`${one.file}:${one.line}\` (${one.what})`)))
-  }
+  lines.push(...warningLines(config, report.secrets, check))
   return lines.join('\n') + '\n'
 }
+
+/** The files in a package that say what its licence is. */
+export const licencesIn = (folder: string) => readdirSync(folder).filter(name => /^(?:un)?licen[cs]e|^copying|^notice/i.test(name) && isWithin(join(folder, name), folder) && statSync(join(folder, name)).isFile()).sort().map(name => join(folder, name))
 
 /** The licences of what a demo is made of, which have to come with it. `checkouts` has the packages a build downloads. */
 export function notices(frameworks: string, checkouts: string, wasi: string, packages: (Pin & { folder: string })[] = [], pods: (Pin & { folder: string })[] = []): string {
@@ -141,8 +164,12 @@ export function notices(frameworks: string, checkouts: string, wasi: string, pac
     ['JavaScriptKit (https://github.com/swiftwasm/JavaScriptKit)', [join(checkouts, 'JavaScriptKit/LICENSE')]],
     ['browser_wasi_shim (https://github.com/bjorn3/browser_wasi_shim)', [join(wasi, 'LICENSE-MIT')]],
     ...[...packages, ...pods].map(({ identity, url, folder }, index): [string, string[]] => [`${identity}, a ${index < packages.length ? 'package' : 'pod'} the app uses${url && ` (${publicUrl(url)})`}`,
-      readdirSync(folder).filter(name => /^(?:un)?licen[cs]e|^copying|^notice/i.test(name) && isWithin(join(folder, name), folder) && statSync(join(folder, name)).isFile()).sort().map(name => join(folder, name))]),
+      licencesIn(folder)]),
   ]
+  return noticesOf(parts)
+}
+
+export function noticesOf(parts: [string, string[]][]): string {
   return [
     'This demo was made with mobile-on-web. Besides the app itself it contains:', '',
     ...parts.map(([title]) => `- ${title}`), '',

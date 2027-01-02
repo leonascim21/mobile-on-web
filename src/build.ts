@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from 'node:path'
-import { findChrome, tryOut, type Check } from './chrome.ts'
+import type { Check } from './chrome.ts'
 import { type Config, readConfig } from './config.ts'
-import { checkOut, swapIn } from './demo.ts'
+import { checkOut } from './demo.ts'
 import { explain } from './diagnostics.ts'
+import { inShort, openOnce, putInPlace } from './finish.ts'
 import { type Gone, modulesFor, nameInSwift, placeOf, type Source } from './generate/modules.ts'
 import { compiledLines, inSdk, isGiven } from './generate/conditions.ts'
 import { withoutWeights } from './generate/coreml.ts'
@@ -14,13 +15,13 @@ import { podResources } from './generate/pods.ts'
 import { asOnPhone, asOnWeb } from './generate/source.ts'
 import { choosePins, type Wanted } from './generate/web.ts'
 import { overflowsIn, widen } from './generate/wide.ts'
+import { buildExpo } from './expo/build.ts'
 import { home } from './home.ts'
 import { builtName, isInterface } from './interface.ts'
-import { describeMissing, describePlaces, describeSecrets, inspect, type Missing, type Place, type Report } from './inspect.ts'
+import { describeMissing, describePlaces, describeSecrets, inspect, kindOf, type Missing, noProject, type Place, type Report } from './inspect.ts'
 import { policyFor } from './live.ts'
 import { closePages } from './pages.ts'
 import { isWithin } from './paths.ts'
-import { serve } from './preview.ts'
 import { count, notices, reportFor } from './report.ts'
 import { CommandError, run } from './run.ts'
 import { available, simulated, working } from './runtime.ts'
@@ -395,7 +396,7 @@ async function addResources(report: Report, modules: Source[], work: string, out
   return { sounds, lost: [...lost, ...silent] }
 }
 
-const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
+export const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
 
 /** The packages from the web that are in an app. */
 const packagesIn = (modules: Source[], arePods = false) => [...new Map(modules.flatMap(({ from, isPod }) => from && !!isPod === arePods ? [[from.identity, from] as const] : [])).values()].sort((a, b) => (a.identity < b.identity ? -1 : 1))
@@ -495,6 +496,9 @@ export function pinsIn(file: string) {
 }
 
 export async function build(folder: string, options: BuildOptions = {}): Promise<{ out: string, check?: Check }> {
+  const kind = kindOf(resolve(folder))
+  if (kind === 'expo') return buildExpo(folder, options)
+  if (!kind) throw noProject(resolve(folder))
   if (!isSetUp()) throw new Error('The compiler or the browser frameworks this version needs aren’t installed yet. Run: mobile-on-web setup')
   const started = Date.now(), root = resolve(folder), fast = options.fast ?? false
   const config = readConfig(root, options.config)
@@ -553,42 +557,17 @@ async function make({ root, report, modules, config, work, pack, out, fast, star
   writeFileSync(join(site, 'NOTICES.txt'), notices(home().frameworks, join(pack, '.build/checkouts'), dirname(wasi), packages, pods))
   writeFileSync(join(next, 'embed.html'), readFileSync(new URL('embed.html', shell), 'utf8').replaceAll('{{name}}', () => escape(name)))
 
-  const chrome = findChrome()
-  let check: Check | undefined, unchecked: string | undefined
-  if (chrome) {
-    const { url, server } = await serve(site)
-    try {
-      // Without its live servers: the same result each time, and nothing is ordered or deleted there.
-      check = await tryOut(chrome, `${url}app.html${config.live.length ? '?live=0' : ''}`, join(next, 'preview.png'))
-      // The port is another one each time.
-      check.errors = check.errors.map(text => text.replaceAll(url, ''))
-      check.warnings = check.warnings.map(text => text.replaceAll(url, 'https://your-site/'))
-    } catch (error) {
-      // The demo itself is done, so a Chrome that doesn't work shouldn't cost it.
-      unchecked = (error as Error).message
-    } finally {
-      server.close()
-    }
-  }
+  const { check, unchecked } = await openOnce(site, next, config)
   // Some only have another one under a second name.
   const replaced = modules.filter(module => module.isPretended && !['CocoaLumberjackSwift', 'CoreActionSheetPicker', 'Firebase'].includes(module.name)).map(module => module.name)
   writeFileSync(join(next, 'REPORT.md'), reportFor({
     name, report, config, bytes, packages, pods, chosen, lost: [...notThere(gone), ...lost, ...problem ? [problem] : [], ...problems, ...modules.flatMap(module => module.lost ?? [])], cut: cutIn(pack), wasm: readFileSync(join(app, `${product}.wasm`)), fast, check,
     languages, development,
-    unchecked: unchecked?.split('\n')[0]!.replace(/:$/, ''),
+    unchecked: inShort(unchecked),
     simulated: [...new Set([...simulatedFor(modules), ...replaced.filter(one => !working.has(one))])].sort(),
     rewritten: replaced.filter(one => working.has(one)).sort(),
   }))
-  checkOut(out, root) // Again, because a build is long enough to put something there.
-  swapIn(next, out)
-  rmSync(next, { recursive: true })
-
-  const minutes = (Date.now() - started) / 60_000
-  console.log(`Done in ${minutes < 1 ? `${Math.round(minutes * 60)} seconds` : `${minutes.toFixed(1)} minutes`}: ${relative(process.cwd(), out) || out}`)
-  if (unchecked) console.log(`The demo couldn’t be opened in Chrome to check it, so try it yourself first. ${unchecked}`)
-  else if (!check) console.log('Chrome wasn’t found, so the demo hasn’t been opened yet. Try it yourself first.')
-  else if (check.state !== 'ready') console.log(`The demo was opened in Chrome and ${check.state === 'failed' ? 'crashed' : 'didn’t finish loading, or stopped responding'}:\n${check.errors.map(line => `  ${line}`).join('\n')}`)
-  else console.log(`The demo opens in Chrome${check.errors.length ? `, with ${check.errors.length} error message${check.errors.length > 1 ? 's' : ''} (see REPORT.md)` : ''}.`)
+  putInPlace({ out, root, next, started, check, unchecked })
   if (config.live.length) console.log(`It talks to: ${config.live.map(one => one.host).join(', ')}`)
   if (report.secrets.length) console.log(describeSecrets(report.secrets).join('\n'))
   return { out, check }

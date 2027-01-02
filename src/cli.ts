@@ -3,16 +3,19 @@ import { parseArgs } from 'node:util'
 import { build } from './build.ts'
 import { readConfig } from './config.ts'
 import { pageOf } from './demo.ts'
-import { asJson, describe, inspect } from './inspect.ts'
+import { asJson, describe, inspect, kindOf } from './inspect.ts'
+import { describeExpo, inspectExpo } from './expo/inspect.ts'
+import { readProject } from './expo/project.ts'
 import { serve } from './preview.ts'
 import { setup } from './setup.ts'
 
 const help = `Usage: mobile-on-web <command>
 
-  setup                Install the Swift compiler and the browser frameworks
+  setup                Install the Swift compiler and the browser frameworks.
+                       Not needed for Expo apps
     --yes              Don’t ask first
 
-  inspect [folder]     Say what an iOS app uses and what has no browser version yet
+  inspect [folder]     Say what an app uses and what has no browser version yet
     --target <name>    The app to look at, if the project has more than one
     --config <file>    Settings, if not mobile-on-web.json in the project
     --json             Print the full report as JSON
@@ -21,7 +24,7 @@ const help = `Usage: mobile-on-web <command>
     --out <folder>     Put it somewhere else
     --config <file>    Settings, if not mobile-on-web.json in the project
     --target <name>    The app to build, if the project has more than one
-    --fast             Skip the optimizer, for trying things out
+    --fast             Don’t make it small, for trying things out
 
   preview [folder]     Open a demo on this computer
     --port <number>    8080 unless you say otherwise`
@@ -36,8 +39,14 @@ try {
   if (values.help || !command) console.log(help)
   else if (command === 'setup') await setup({ yes: values.yes })
   else if (command === 'inspect') {
-    const report = inspect(folder, values.target ?? readConfig(folder, values.config).target)
-    console.log(values.json ? asJson(report) : describe(report))
+    const config = readConfig(folder, values.config)
+    if (kindOf(folder) === 'expo') {
+      const report = inspectExpo(readProject(folder))
+      console.log(values.json ? JSON.stringify(report, null, 2) : describeExpo(report))
+    } else {
+      const report = inspect(folder, values.target ?? config.target)
+      console.log(values.json ? asJson(report) : describe(report))
+    }
   } else if (command === 'build') {
     const { check } = await build(folder, values)
     // The files are there to look into, but a script shouldn't publish them.

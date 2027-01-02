@@ -17,6 +17,12 @@ https://github.com/macosforge/alac, Copyright Apple Inc., Apache License 2.0 (th
 
 - `src/sound/alac.ts` is a decoder written in TypeScript from Apple's reference decoder.
 
+## SQLite
+
+https://sqlite.org, public domain.
+
+- `shims/Expo/native/sqlite/wasm.js` is SQLite as WebAssembly, unchanged from [@sqlite.org/sqlite-wasm](https://github.com/sqlite/sqlite-wasm). `scripts/sqlite.mjs` writes it. The JavaScript around it is ours.
+
 ## Inter and Open Runde
 
 Two fonts with the SIL Open Font License 1.1. A demo uses them where the browser can't use Apple's.
@@ -26,6 +32,20 @@ Two fonts with the SIL Open Font License 1.1. A demo uses them where the browser
 
 Both are changed: they have fewer characters, and another size and spacing. `scripts/fonts.py` in the repository does that.
 
+## react-native-web
+
+`shims/Expo/react-native/View.js` and `shims/Expo/react-native/Text.js` are made after the same parts of [react-native-web](https://github.com/necolas/react-native-web), Copyright Nicolas Gallagher, Copyright Meta Platforms, Inc. and affiliates, MIT licence. The licence is in `shell/licences/react-native-web.txt`.
+
+## Lucide
+
+`shims/Expo/symbols/table.json` has drawings of [Lucide](https://lucide.dev), ISC licence, which stand for SF Symbols in demos of Expo apps. `scripts/symbols.mjs` writes it. The licence is in `shell/licences/lucide.txt`.
+
+## World Atlas
+
+`shims/Expo/kit/map/land.json` has the coasts, borders and names of countries for drawn maps, made by `scripts/land.mjs` from [world-atlas](https://github.com/topojson/world-atlas), Copyright 2013-2019 Michael Bostock, ISC licence. The licence is in `shell/licences/world-atlas.txt`.
+
+The data itself is [Natural Earth](https://www.naturalearthdata.com)'s, which is in the public domain.
+
 ## In a finished demo
 
-A demo contains compiled parts of other projects. The build puts their licences in `site/NOTICES.txt`, which has to stay with the demo. `shell/licences` has some of them. Of Lucide and wasi-libc there is only the licence in this package, nothing of the projects themselves.
+A demo contains compiled parts of other projects. The build puts their licences in `site/NOTICES.txt`, which has to stay with the demo. `shell/licences` has some of them. Of wasi-libc there is only the licence in this package, nothing of the project itself.

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<!-- The demo only loads its own files and what is under "live" in mobile-on-web.json. -->
+<meta http-equiv="Content-Security-Policy" content="{{policy}}">
+<title>{{name}}</title>
+<link rel="icon" href="data:,">
+<style>
+/* Only loaded where there is no Apple font. */
+@font-face { font-family: "Demo Sans"; src: url("app/fonts/inter.woff2?v={{version}}") format("woff2"); font-weight: 100 900 }
+{{fonts}}
+html { background: #fff; -webkit-text-size-adjust: 100%; color-scheme: {{scheme}} }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none }
+/* Text can only be selected where an app allows it. */
+body { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; font-family: -apple-system, BlinkMacSystemFont, "Demo Sans", system-ui, sans-serif }
+input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text }
+#app, #root { position: relative; display: flex; flex-direction: column; width: 100%; height: 100% }
+/* A phone has no ring around what was touched last, and no bar next to what scrolls. Who goes from one to the next with the Tab key needs a ring. */
+:focus { outline: none }
+[data-keys] :focus:not(input, textarea, [tabindex="-1"]) { outline: 3px solid #0a84ff; outline-offset: 2px }
+* { scrollbar-width: none }
+*::-webkit-scrollbar { display: none }
+#cover { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-content: center; justify-items: center; gap: 16px; background: #fff; color: #17171c; font: 15px/1.4 system-ui, sans-serif; text-align: center; transition: opacity .3s, visibility .3s }
+#cover b { font-size: 20px }
+#cover progress { width: 160px; height: 4px; accent-color: currentColor }
+#cover button { font: inherit; padding: 8px 20px; border: 0; border-radius: 99px; background: #17171c; color: #fff; cursor: pointer }
+[data-state=ready] #cover { opacity: 0; visibility: hidden; pointer-events: none }
+[data-state=failed] #cover progress, :not([data-state=failed]) > body #cover button { display: none }
+@media (prefers-color-scheme: dark) { #cover { background: #17171c; color: #f2f2f5 } #cover button { background: #f2f2f5; color: #17171c } }
+</style>
+{{styles}}
+</head>
+<body>
+<div id="app" data-platform="ios" data-scheme="{{scheme}}" data-orientation="{{orientation}}"><div id="root"></div></div>
+<div id="cover" role="status"><b>{{name}}</b><progress aria-label="Loading"></progress><span id="message"></span><button onclick="location.reload()">Start again</button></div>
+<script type="module">
+const page = document.documentElement, app = document.querySelector('#app'), root = document.querySelector('#root'), bar = document.querySelector('progress')
+// index.html draws a status bar and a home indicator over its phone, and says how tall they are: top, left, bottom, right.
+const safeArea = () => {
+  const sizes = (frameElement?.dataset.safeArea ?? '').split(' ')
+  for (const [index, side] of ['top', 'left', 'bottom', 'right'].entries()) {
+    if (sizes[index]) page.style.setProperty(`--safe-${side}`, `${sizes[index]}px`)
+    else page.style.removeProperty(`--safe-${side}`)
+  }
+}
+addEventListener('resize', safeArea)
+safeArea()
+addEventListener('keydown', event => { if (event.key === 'Tab') page.dataset.keys = '' }, true)
+addEventListener('pointerdown', () => { delete page.dataset.keys }, true)
+
+const silence = [] // what stops the app's sound, once that is there
+const fail = error => {
+  console.error(error)
+  if (page.dataset.state === 'failed') return
+  document.querySelector('#message').textContent = page.dataset.state === 'ready' ? 'The demo stopped.' : 'The demo couldn’t start.'
+  page.dataset.state = 'failed'
+  for (const stop of silence) stop()
+}
+// React takes an app away when one of its screens fails and nothing in the app catches that. Other errors don't stop it, as on a phone.
+let last, shown = false
+const isGone = () => !root.childElementCount
+const look = () => setTimeout(() => { if (last && isGone()) fail(last) }, shown ? 500 : 5000)
+addEventListener('error', event => { last = event.error ?? event.message; look() })
+addEventListener('unhandledrejection', event => { last = event.reason; look() })
+new MutationObserver(() => {
+  if (shown) { if (isGone()) look(); return }
+  if (isGone()) return
+  shown = true
+  // Once its first frame is there, with its fonts.
+  document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => { if (page.dataset.state !== 'failed') page.dataset.state = 'ready' })))
+}).observe(root, { childList: true })
+
+try {
+  const { install } = await import('./app/demo.js?v={{version}}')
+  const { language, path, ...setup } = {{setup}}, query = new URLSearchParams(location.search)
+  silence.push(install({ ...setup, launch: [], version: '{{version}}' }).silence)
+  // The screen it opens on, which shims/Expo/address.js reads.
+  const screen = query.get('path') ?? path
+  if (screen) app.dataset.path = screen
+  // As if the visitor's phone were set to it.
+  const spoken = query.get('lang')?.match(/^[a-z]{2,3}(?:[-_][\w-]+)?$/i)?.[0] ?? language
+  if (spoken) for (const [name, value] of [['language', spoken.replaceAll('_', '-')], ['languages', [spoken.replaceAll('_', '-')]]]) Object.defineProperty(navigator, name, { value, configurable: true })
+  // The app's files, which it can ask for without waiting. A demo that never had any doesn't look.
+  const disk = { name: `${location.pathname.replace(/[^/]*$/, '')}:disk`, files: [] }
+  if (localStorage.getItem('phone/disk')) await new Promise(done => {
+    const request = indexedDB.open(disk.name, 1)
+    request.onupgradeneeded = () => request.result.createObjectStore('files')
+    request.onerror = done
+    request.onsuccess = () => {
+      const read = request.result.transaction('files'), store = read.objectStore('files'), names = store.getAllKeys(), files = store.getAll()
+      read.oncomplete = () => { disk.files = names.result.map((name, index) => [name, files.result[index]]); request.result.close(); done() }
+      read.onerror = done
+    }
+  }).catch(() => {})
+  window.demoDisk = disk
+  const scripts = {{scripts}}, parts = []
+  let received = 0
+  for (const name of scripts) {
+    const response = await fetch(`${name}?v={{version}}`)
+    if (!response.ok) throw new Error(`The app didn’t load (${response.status})`)
+    const reader = response.body.getReader()
+    for (let part = await reader.read(); !part.done; part = await reader.read()) bar.value = (received += part.value.length) / {{bytes}}
+    parts.push(name)
+  }
+  for (const name of parts) await new Promise((resolve, reject) => {
+    document.head.append(Object.assign(document.createElement('script'), { src: `${name}?v={{version}}`, onload: resolve, onerror: () => reject(new Error('The app didn’t load')) }))
+  })
+} catch (error) {
+  fail(error)
+}
+</script>
+</body>
+</html>

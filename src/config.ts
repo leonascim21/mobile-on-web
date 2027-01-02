@@ -8,6 +8,8 @@ export interface Config {
   target?: string
   /** The language it starts in, one of the app's. Without it, a visitor's own. */
   language?: string
+  /** The screen an Expo app opens on, such as "/settings". */
+  path?: string
   /** What Xcode would pass on launch, such as ["-screen", "home"]. */
   arguments: string[]
   /** App files to swap, or to leave out with null. Paths are from the project folder. */
@@ -36,7 +38,7 @@ export function readConfig(root: string, path?: string): Config {
   }
   const isObject = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value)
   if (!isObject(json)) throw wrong('there should be settings between { and }')
-  const known = ['name', 'target', 'language', 'arguments', 'overrides', 'requests', 'live']
+  const known = ['name', 'target', 'language', 'path', 'arguments', 'overrides', 'requests', 'live']
   const unknown = Object.keys(json).find(key => !known.includes(key))
   if (unknown) throw wrong(`there is no setting called "${unknown}". There is: ${known.join(', ')}`)
 
@@ -46,7 +48,7 @@ export function readConfig(root: string, path?: string): Config {
     if (!existsSync(found)) throw wrong(`${where} names ${name}, which doesn’t exist`)
     return found
   }
-  const text = (key: 'name' | 'target' | 'language') => {
+  const text = (key: 'name' | 'target' | 'language' | 'path') => {
     const value = json[key]
     if (value !== undefined && typeof value !== 'string') throw wrong(`"${key}" should be text`)
     return value
@@ -61,7 +63,7 @@ export function readConfig(root: string, path?: string): Config {
   if (!Array.isArray(live)) throw wrong('"live" should be a list')
 
   return {
-    name: text('name'), target: text('target'), language: text('language'), arguments: launch,
+    name: text('name'), target: text('target'), language: text('language'), path: text('path'), arguments: launch,
     overrides: new Map(Object.entries(overrides).map(([key, value]) =>
       [key, value === null ? null : beside(value, `the override of ${key}`)])),
     requests: requests.map((item, index) => {

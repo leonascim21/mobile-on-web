@@ -1,9 +1,11 @@
 {
   "name": "mobile-on-web",
-  "version": "0.6.0",
-  "description": "Turn a native iOS project into a demo that runs in the browser, by compiling its own Swift to WebAssembly",
+  "version": "0.7.0",
+  "description": "Turn a native iOS or Expo project into a demo that runs in the browser, from its own code",
   "keywords": [
     "ios",
+    "expo",
+    "react-native",
     "swift",
     "swiftui",
     "uikit",
