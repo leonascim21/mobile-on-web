@@ -14,7 +14,8 @@ const look = `
 .over button, .over input, .over textarea { font: inherit; letter-spacing: inherit; color: inherit; border: 0; padding: 0; margin: 0; background: none; outline: none }
 .over button { cursor: pointer }
 .over button:active { opacity: .5 }
-.over.through { pointer-events: none }
+/* A notification or a call stays in front of a sheet that opens after it. */
+.over.through { pointer-events: none; z-index: 2147480001 }
 .over .dim { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .4s }
 .over .sheet { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: var(--back); border-radius: 10px 10px 0 0; overflow: hidden; transform: translateY(100%); transition: transform .5s cubic-bezier(.32,.72,0,1); touch-action: none }
 .over.glass .sheet { border-radius: 38px 38px 0 0 }

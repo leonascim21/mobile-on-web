@@ -24,7 +24,8 @@ addRules(`
 .rn-text:empty::before { content: "\\200b" }
 .rn-text-in { background-color: transparent; border: 0 solid black; box-sizing: border-box; color: inherit; font: inherit; text-decoration: none; white-space: inherit }
 .rn-text-in.rn-pressable:active { background-color: rgba(0, 0, 0, .2); border-radius: 2px }
-.rn-line { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; word-wrap: normal }
+/* Clipped and not hidden, or it would get lower than a line where there is little room, as in a bar of tabs. */
+.rn-line { max-width: 100%; min-width: 0; overflow: clip; text-overflow: ellipsis; white-space: pre; word-wrap: normal }
 .rn-lines { display: -webkit-box; max-width: 100%; overflow: clip; -webkit-box-orient: vertical }
 .rn-cut { text-overflow: clip }
 .rn-pressable { cursor: pointer }
@@ -148,4 +149,5 @@ const PlainText = forwardRef((props, forwardedRef) => {
   return adjustsFontSizeToFit ? <Fits.Provider value={true}>{whole}</Fits.Provider> : whole
 })
 Text.displayName = 'Text'
+Text.propTypes = { style: () => null }
 export default Text

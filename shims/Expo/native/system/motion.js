@@ -3,13 +3,14 @@ import { allow, native } from '../base'
 
 const wave = (time, ...parts) => parts.reduce((sum, [often, high, start = 0]) => sum + Math.sin(time * often + start) * high, 0)
 /** How far it is tilted, in radians: back a little, as one holds it. */
-const tilt = time => ({ alpha: wave(time, [0.23, 0.03], [1.1, 0.004]), beta: 0.62 + wave(time, [0.61, 0.018], [1.7, 0.005, 1]), gamma: wave(time, [0.47, 0.022, 2], [1.9, 0.004]) })
+export const tilt = time => ({ alpha: wave(time, [0.23, 0.03], [1.1, 0.004]), beta: 0.62 + wave(time, [0.61, 0.018], [1.7, 0.005, 1]), gamma: wave(time, [0.47, 0.022, 2], [1.9, 0.004]) })
 const rate = time => { const [a, b] = [tilt(time), tilt(time + 0.01)]; return { alpha: (b.alpha - a.alpha) * 100, beta: (b.beta - a.beta) * 100, gamma: (b.gamma - a.gamma) * 100 } }
 const shake = time => ({ x: wave(time, [7.3, 0.0012], [13, 0.0008]), y: wave(time, [6.1, 0.0012, 1], [11, 0.0009]), z: wave(time, [8.7, 0.0015, 2], [15, 0.0008]) })
 /** The pull of the earth, in g, as the phone feels it. */
-const pull = time => { const { beta, gamma } = tilt(time); return { x: Math.sin(gamma) * Math.cos(beta), y: -Math.sin(beta), z: -Math.cos(beta) * Math.cos(gamma) } }
+export const pull = time => { const { beta, gamma } = tilt(time); return { x: Math.sin(gamma) * Math.cos(beta), y: -Math.sin(beta), z: -Math.cos(beta) * Math.cos(gamma) } }
 
-const all = {
+/** What each sensor says at a time, in seconds. */
+export const all = {
   accelerometer: time => { const [a, b] = [pull(time), shake(time)]; return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } },
   gyroscope: time => { const { alpha, beta, gamma } = rate(time); return { x: beta, y: gamma, z: alpha } },
   magnetometer: time => ({ x: 21.4 + wave(time, [0.3, 0.6]), y: -14.2 + wave(time, [0.41, 0.5]), z: -40.8 + wave(time, [0.37, 0.5]) }),

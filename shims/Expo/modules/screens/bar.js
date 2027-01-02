@@ -49,7 +49,7 @@ function BarButton({ item, tint }) {
   const { title, icon, titleStyle, disabled, variant, width, badge } = item, color = cssColor(item.tintColor) ?? tint, isSolid = glass && variant === 'prominent'
   return (
     <>
-      <div ref={button} role="button" aria-label={item.accessibilityLabel ?? title} className={`rns-item${icon ? '' : ' text'}`}
+      <div ref={button} role="button" data-testid={item.testID} aria-label={item.accessibilityLabel ?? title} className={`rns-item${icon ? '' : ' text'}`}
         style={{ color: disabled ? 'var(--label3)' : isSolid ? '#fff' : color, pointerEvents: disabled ? 'none' : undefined, width, fontWeight: variant === 'done' || variant === 'prominent' ? 600 : undefined, ...icon ? undefined : { ...titleStyle, fontFamily: font(titleStyle?.fontFamily), color: cssColor(titleStyle?.color) ?? (isSolid ? '#fff' : color) } }}
         onClick={() => (item.menu ? open(button.current) : item.onPress?.())}>
         {item.selected ? <span style={{ position: 'absolute', inset: 4, borderRadius: 99, background: 'var(--fill2)' }} /> : null}
@@ -143,6 +143,15 @@ export function ScreenStackHeaderConfig(given) {
     return () => { screen.header = null }
   })
 
+  // A bar that goes or comes while its screen is there slides, if it is told to.
+  const isHidden = !!config.hidden, [was, setWas] = useState(isHidden), [slide, setSlide] = useState()
+  if (was !== isHidden) { setWas(isHidden); setSlide(config.animatesHiding ? (isHidden ? 'out' : 'in') : undefined) }
+  useEffect(() => {
+    if (!slide) return
+    const timer = setTimeout(() => setSlide(undefined), 300)
+    return () => clearTimeout(timer)
+  }, [slide])
+
   const isInTab = isAtBottom && !!tabs && !config.hidden
   useLayoutEffect(() => {
     if (!isInTab) return
@@ -155,6 +164,7 @@ export function ScreenStackHeaderConfig(given) {
   const place = () => {
     if (!screen?.content) return
     const { content } = screen, bar = screen.bar, room = insetsOf(screen.element)
+    content.style.transition = slide ? 'top .3s' : ''
     if (config.hidden) {
       content.style.top = ''
       unsetSafe(content)
@@ -162,6 +172,7 @@ export function ScreenStackHeaderConfig(given) {
       report(0)
       return
     }
+    if (config.testID) host.dataset.testid = config.testID
     const isSideways = window.innerWidth > window.innerHeight, top = glass || room.top <= 50 ? room.top : room.top - 5.33
     const row = isSideways ? rows.sideways : room.top === 0 && screen.element.closest('.rns-sheet') ? rows.sheet : rows.upright
     const by = scrolledBy(bar.scroller), scrolled = Math.max(0, by), hides = isStacked && field.hideWhenScrolling !== false && !isSearching
@@ -231,9 +242,9 @@ export function ScreenStackHeaderConfig(given) {
   // Glass buttons only have a word if the app gives one.
   const label = mode === 'minimal' ? '' : mode === 'generic' ? (glass ? '' : 'Back') : config.backTitle?.trim() ? config.backTitle : config.backTitle !== undefined || glass ? '' : title && title.length > 18 ? 'Back' : title || 'Back'
   const back = hasBack ? (
-    <div role="button" aria-label="Back" data-part ref={node => { parts.back = node }} className={glass ? `rns-group${label ? '' : ' round'}${shiny}` : undefined} style={{ '--tintColor': glass && !config.color ? 'var(--barText)' : tint }} onClick={() => stack.goBack()}>
+    <div role="button" aria-label={config.backAccessibilityLabel ?? 'Back'} data-testid={config.backTestID} data-part ref={node => { parts.back = node }} className={glass ? `rns-group${label ? '' : ' round'}${shiny}` : undefined} style={{ '--tintColor': glass && !config.color ? 'var(--barText)' : tint }} onClick={() => (config.onBackPress ? config.onBackPress() : stack.goBack())}>
       <div className="rns-back" style={glass && label ? { padding: '0 14px' } : undefined}>
-        {image ? <Image source={image.props.source} resizeMode="contain" style={{ width: 24, height: 24, tintColor: tint }} /> : <span style={{ marginInlineStart: glass ? -2 : 0, display: 'flex', transform: `scale(${glass ? 0.86 : 1})${isRTL() ? ' scaleX(-1)' : ''}` }}>{chevron}</span>}
+        {config.backIcon ? <Icon icon={config.backIcon} size={17} box={24} weight="medium" color={tint} /> : image ? <Image source={image.props.source} resizeMode="contain" style={{ width: 24, height: 24, tintColor: tint }} /> : <span style={{ marginInlineStart: glass ? -2 : 0, display: 'flex', transform: `scale(${glass ? 0.86 : 1})${isRTL() ? ' scaleX(-1)' : ''}` }}>{chevron}</span>}
         {label ? <span data-part ref={node => { parts.label = node }} className="rns-text" style={{ fontFamily: font(config.backTitleFontFamily), fontSize: config.backTitleFontSize }}>{label}</span> : null}
       </div>
     </div>
@@ -246,9 +257,9 @@ export function ScreenStackHeaderConfig(given) {
   return (
     <>
       <i ref={mark} hidden style={{ display: 'none' }} />
-      {createPortal(config.hidden ? null : (
-        <div className={look26} style={{ position: 'absolute', inset: 0, '--tintColor': tint, '--barText': 'var(--label)', color, direction: config.direction }}>
-          <div data-part ref={node => { parts.backdrop = node }} className={`rns-backdrop${blur ? ` mw-${blur}` : ''}${isDarkBlur ? ' dark' : isLightBlur ? ' light' : ''}`}>{glass ? null : <div ref={node => { parts.line = node }} className="rns-hairline" />}</div>
+      {createPortal(config.hidden && slide !== 'out' ? null : (
+        <div className={`${look26}${slide ? ` rns-${slide}` : ''}`} style={{ position: 'absolute', inset: 0, '--tintColor': tint, '--barText': 'var(--label)', color, direction: config.direction }}>
+          <div data-part ref={node => { parts.backdrop = node }} className={`rns-backdrop${blur ? ` mw-${blur}` : ''}${isDarkBlur ? ' dark' : isLightBlur ? ' light' : ''}`}>{config.backgroundView}{glass && !config.shadowColor ? null : <div ref={node => { parts.line = node }} className="rns-hairline" style={{ background: cssColor(config.shadowColor) }} />}</div>
           {glass && !blur && (!background || background === 'transparent' || config.translucent) ? <div ref={node => { parts.edge = node }} className="rns-edge" /> : null}
           <div ref={node => { parts.row = node }} className="rns-row">
             <div className="rns-side" data-part ref={node => { parts.left = node }}><Side items={left} tint={tint} before={back} /></div>

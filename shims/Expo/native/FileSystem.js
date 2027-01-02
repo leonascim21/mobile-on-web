@@ -2,6 +2,7 @@
 // the time it gives one back, so it fits both.
 import { config } from '../about'
 import { CodedError, Emitter, native, Shared } from './base'
+import { hex, web } from './crypto/bytes'
 import { addBlob, bundle, caches, disk, documents, endingOf, fromBase64, md5, newName, onChange, pathOf, toBase64, toBytes, toText, typeOf, uriOf } from './system/disk'
 import { pickFiles, preview } from './system/files'
 import { download, stop, upload } from './system/transfer'
@@ -12,7 +13,7 @@ const later = value => (sdk < 54 ? value : Promise.resolve(value))
 const fail = (code, message) => { throw new CodedError(code, message) }
 const addressOf = one => (typeof one === 'string' ? one : one?.uri)
 const join = parts => parts.map(addressOf).map((one, index) => (index ? one.replace(/^\/+/, '') : one).replace(/(.)\/+$/, '$1')).join('/')
-const hex = async (algorithm, bytes) => [...new Uint8Array(await crypto.subtle.digest(algorithm, bytes))].map(one => one.toString(16).padStart(2, '0')).join('')
+const digest = async (algorithm, bytes) => hex(new Uint8Array(await web.subtle.digest(algorithm, bytes)))
 
 /** What files and folders have in common. */
 class Node {
@@ -73,7 +74,7 @@ class FileSystemFile extends Node {
     disk.write(this.path, new Uint8Array())
   }
   info(options) { return this.exists ? { exists: true, uri: this.uri, size: this.size, modificationTime: this.modificationTime, creationTime: this.creationTime, ...options?.md5 && { md5: this.md5 } } : { exists: false, uri: this.uri } }
-  digest(algorithm) { return algorithm === 'MD5' ? Promise.resolve(this.md5) : hex(algorithm, disk.read(this.path)) }
+  digest(algorithm) { return algorithm === 'MD5' ? Promise.resolve(this.md5) : digest(algorithm, disk.read(this.path)) }
   open(mode = 'rw') { this.needed(); return new Handle(this.path, mode) }
   canPreview() { return Promise.resolve(this.exists) }
   preview(options) { return preview(this.uri, options?.title) }

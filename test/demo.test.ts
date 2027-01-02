@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { answerFor, argumentValues, demoFetch, demoSocket, demoSources, demoStorage, demoPlayback, demoXHR, install, languageFor, liveHosts, pagePolicy, pageStart, withKeys } from '../shell/demo.js'
+import { answerFor, argumentValues, demoFetch, demoSocket, demoSources, demoStorage, demoPlayback, demoXHR, install, languageFor, liveHosts, pagePolicy, pageStart, speak, withKeys } from '../shell/demo.js'
 import { readConfig } from '../src/config.ts'
 import { policyFor } from '../src/live.ts'
 import { closedPage, closePages } from '../src/pages.ts'
@@ -48,6 +49,14 @@ test('takes the language from the address, if the app has it', () => {
   expect(chosen('?lang=fr', 'en')).toEqual([['en'], usual])
   expect(chosen('?lang=fr')).toEqual([undefined, usual])
   expect(chosen('?args=-AppleLanguages%20(de,%20"en")%20-x%201')).toEqual([undefined, ['-AppleLanguages', '(de, "en")', '-x', '1']])
+})
+
+test('dates and numbers are in the language of the phone', () => {
+  const realm = runInNewContext('({ Intl, Date, Number, BigInt, String, run: text => eval(text) })')
+  speak('de', realm)
+  const day = 'new Date(2026, 6, 1)', long = "{ month: 'long' }"
+  expect([`${day}.toLocaleDateString(undefined, ${long})`, `${day}.toLocaleDateString([], ${long})`, `${day}.toLocaleDateString('en', ${long})`, `new Intl.DateTimeFormat([], ${long}).format(${day})`, `Intl.DateTimeFormat('fr', ${long}).format(${day})`, '(1234.5).toLocaleString()', 'new Intl.NumberFormat().resolvedOptions().locale', 'new Intl.NumberFormat() instanceof Intl.NumberFormat', "'ä'.localeCompare('z')"].map(realm.run))
+    .toEqual(['Juli', 'Juli', 'July', 'Juli', 'juillet', '1.234,5', 'de', true, -1])
 })
 
 test('launch arguments win over saved settings without being saved', () => {

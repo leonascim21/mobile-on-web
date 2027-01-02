@@ -12,18 +12,20 @@ import { setup } from './setup.ts'
 const help = `Usage: mobile-on-web <command>
 
   setup                Install the Swift compiler and the browser frameworks.
-                       Not needed for Expo apps
+                       Only needed for native iOS apps
     --yes              Don’t ask first
 
   inspect [folder]     Say what an app uses and what has no browser version yet
-    --target <name>    The app to look at, if the project has more than one
+    --target <name>    The app to look at, if the project has more than one.
+                       For React Native without Expo, a scheme too
     --config <file>    Settings, if not mobile-on-web.json in the project
     --json             Print the full report as JSON
 
   build [folder]       Make the demo, in <folder>-web next to the project
     --out <folder>     Put it somewhere else
     --config <file>    Settings, if not mobile-on-web.json in the project
-    --target <name>    The app to build, if the project has more than one
+    --target <name>    The app to build, if the project has more than one.
+                       For React Native without Expo, a scheme too
     --fast             Don’t make it small, for trying things out
 
   preview [folder]     Open a demo on this computer
@@ -40,8 +42,8 @@ try {
   else if (command === 'setup') await setup({ yes: values.yes })
   else if (command === 'inspect') {
     const config = readConfig(folder, values.config)
-    if (kindOf(folder) === 'expo') {
-      const report = inspectExpo(readProject(folder))
+    if (['expo', 'react-native'].includes(kindOf(folder)!)) {
+      const report = inspectExpo(readProject(folder), values.target ?? config.target, config)
       console.log(values.json ? JSON.stringify(report, null, 2) : describeExpo(report))
     } else {
       const report = inspect(folder, values.target ?? config.target)

@@ -1,5 +1,6 @@
 // The phone's disk. All of it is in memory, because an app can ask for a file without waiting, and IndexedDB keeps it for the
 // next visit. The page (app.html) reads that before the app starts.
+import { files } from '../../bundle'
 import { CodedError, kept, newId } from '../base'
 
 const id = '4F2A9C61-7D3E-4B58-A0C4-1E6B8D95F372'
@@ -10,8 +11,14 @@ export const bundle = 'file:///private/var/containers/Bundle/Application/9B17E0D
 const saved = window.demoDisk ?? { name: 'disk', files: [] }
 /** Files have `bytes`, folders don't. Times are in milliseconds. */
 const nodes = new Map(saved.files)
+/** Folders that a server in the app gives out, by the port. */
+const served = new Map(), ownPort = /^http:\/\/(?:localhost|127\.0\.0\.1|192\.168\.1\.24):(\d+)(?=[/?#]|$)/i
+const serverOf = uri => { const port = served.size && ownPort.exec(uri)?.[1]; return port ? served.get(port) : undefined }
+export const serve = (port, folder) => { if (folder) served.set(String(port), folder); else served.delete(String(port)) }
 /** The path of an address, without a `/` at its end. */
 export function pathOf(uri) {
+  const folder = serverOf(uri)
+  if (folder) { const path = pathOf(`${folder}/${String(uri).replace(ownPort, '')}`), index = `${path}/index.html`; return disk.isFile(index) ? index : path }
   const path = String(uri).replace(/^file:\/\/(?:localhost)?/, '').split(/[?#]/)[0].replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1')
   let plain = path
   try { plain = decodeURIComponent(path) } catch { /* As written, then. */ }
@@ -75,6 +82,25 @@ function put(path, bytes) {
 }
 for (const folder of [documents, caches, temporary, bundle]) if (!nodes.has(pathOf(folder))) put(pathOf(folder))
 
+/** What is at an address, at once. */
+function loadNow(uri) {
+  const request = new XMLHttpRequest()
+  request.open('GET', uri, false)
+  request.overrideMimeType('text/plain; charset=x-user-defined')
+  try { request.send() } catch { /* An empty file, then. */ }
+  const text = request.responseText ?? ''
+  // One letter is one byte, unless the file says itself that it is in Unicode. The browser then reads it as that, without the mark at its start.
+  return /[^\0-\x7f\uf780-\uf7ff]/.test(text) ? toBytes(`\ufeff${text}`) : Uint8Array.from(text, one => one.charCodeAt(0) & 255)
+}
+// What Xcode puts in the app is in its folder. The browser has an address for it already, so it is only loaded if something reads it.
+for (const [place, address] of Object.entries(files)) {
+  const path = `${pathOf(bundle)}/${place}`, { created, modified } = nodes.get(pathOf(bundle))
+  let bytes
+  for (let up = parentOf(path); !nodes.has(up); up = parentOf(up)) nodes.set(up, { created, modified })
+  nodes.set(path, { created, modified, url: new URL(address, location.href).href, get bytes() { return (bytes ??= loadNow(this.url)) } })
+}
+
+const isLeaf = node => !!(node?.url ?? node?.bytes)
 const below = path => [...nodes.keys()].filter(one => one.startsWith(`${path}/`))
 const sizeOf = path => nodes.get(path)?.bytes?.length ?? below(path).reduce((sum, one) => sum + (nodes.get(one).bytes?.length ?? 0), 0)
 const fail = (code, message) => { throw new CodedError(code, message) }
@@ -82,8 +108,8 @@ const fail = (code, message) => { throw new CodedError(code, message) }
 /** What the disk can do. Everything takes paths, and nothing waits. */
 export const disk = {
   get: path => nodes.get(path),
-  isFolder: path => nodes.has(path) && !nodes.get(path).bytes,
-  isFile: path => !!nodes.get(path)?.bytes,
+  isFolder: path => nodes.has(path) && !isLeaf(nodes.get(path)),
+  isFile: path => isLeaf(nodes.get(path)),
   size: sizeOf,
   list: path => [...nodes.keys()].filter(one => parentOf(one) === path && one !== path).sort(),
   read: path => nodes.get(path)?.bytes ?? fail('ERR_FILESYSTEM_CANNOT_READ_FILE', `File '${uriOf(path)}' is not readable`),
@@ -126,10 +152,10 @@ export const blobOf = path => { const bytes = disk.read(path); return new Blob([
 /** An address under which the browser itself can load a file, as long as the page is open. */
 export function lend(uri) {
   const node = nodes.get(pathOf(uri))
-  return node?.bytes ? (node.url ??= URL.createObjectURL(blobOf(pathOf(uri)))) : 'data:,'
+  return isLeaf(node) ? (node.url ??= URL.createObjectURL(blobOf(pathOf(uri)))) : 'data:,'
 }
 // Some packages give paths without `file:`, which iOS understands too.
-export const isFile = uri => typeof uri === 'string' && /^(?:file:|(?:\/private)?\/var\/mobile\/)/i.test(uri)
+export const isFile = uri => typeof uri === 'string' && (/^(?:file:|(?:\/private)?\/var\/(?:mobile|containers)\/)/i.test(uri) || !!serverOf(uri))
 
 /** What is at any address: a file, or something that is loaded. */
 export async function load(uri, options) {
@@ -184,7 +210,8 @@ window.fetch = Object.assign((input, options) => {
   // Expo's own files can be sent as they are.
   if (isFile(body?.uri) && !(body instanceof Blob)) options = { ...options, body: blobOf(pathOf(body.uri)) }
   if (!isFile(uri)) return ask(input, options)
-  return disk.isFile(pathOf(uri)) ? ask(lend(uri), options) : Promise.reject(new TypeError('Network request failed'))
+  if (disk.isFile(pathOf(uri))) return ask(lend(uri), serverOf(uri) ? undefined : options)
+  return serverOf(uri) ? Promise.resolve(new Response('', { status: 404 })) : Promise.reject(new TypeError('Network request failed'))
 }, ask)
 const { open: openRequest } = XMLHttpRequest.prototype
 XMLHttpRequest.prototype.open = function (method, uri, ...rest) { openRequest.call(this, method, isFile(uri) ? lend(uri) : uri, ...rest) }
@@ -197,12 +224,12 @@ for (const { prototype } of [HTMLImageElement, HTMLMediaElement, HTMLSourceEleme
 // React Native's pictures are backgrounds.
 const fill = element => {
   const picture = element.style?.backgroundImage
-  if (picture && /file:|\/var\/mobile\//.test(picture)) element.style.backgroundImage = picture.replace(/url\((["']?)((?:file:|(?:\/private)?\/var\/mobile\/).*?)\1\)/gi, (_, quote, uri) => `url("${lend(uri)}")`)
+  if (picture && /file:|\/var\/(?:mobile|containers)\//.test(picture)) element.style.backgroundImage = picture.replace(/url\((["']?)((?:file:|(?:\/private)?\/var\/(?:mobile|containers)\/).*?)\1\)/gi, (_, quote, uri) => `url("${lend(uri)}")`)
 }
 new MutationObserver(changes => {
   for (const { target, addedNodes } of changes) {
     fill(target)
-    for (const node of addedNodes) if (node.nodeType === 1) for (const one of [node, ...node.querySelectorAll('[style*="file:"], [style*="/var/mobile/"]')]) fill(one)
+    for (const node of addedNodes) if (node.nodeType === 1) for (const one of [node, ...node.querySelectorAll('[style*="file:"], [style*="/var/mobile/"], [style*="/var/containers/"]')]) fill(one)
   }
 }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })
 
@@ -212,12 +239,6 @@ form.append = function (name, value, ...rest) {
   if (typeof value?.uri !== 'string' || value instanceof Blob) return append.call(this, name, value, ...rest)
   let blob
   if (isFile(value.uri)) blob = disk.isFile(pathOf(value.uri)) ? blobOf(pathOf(value.uri)) : new Blob([])
-  else {
-    const request = new XMLHttpRequest()
-    request.open('GET', value.uri, false)
-    request.overrideMimeType('text/plain; charset=x-user-defined')
-    try { request.send() } catch { /* An empty file, then. */ }
-    blob = new Blob([Uint8Array.from(request.responseText ?? '', one => one.charCodeAt(0) & 255)])
-  }
+  else blob = new Blob([loadNow(value.uri)])
   append.call(this, name, new Blob([blob], { type: value.type ?? blob.type }), value.name ?? value.uri.split('/').pop())
 }

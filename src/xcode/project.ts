@@ -21,6 +21,8 @@ export interface AppTarget {
   infoFile?: string
   /** Modules that other targets of the project make: its frameworks and libraries. */
   otherModules: string[]
+  /** What runs while it is built, as it is written. */
+  scripts: string[]
 }
 
 const text = (value: Value | undefined): string | undefined => (typeof value === 'string' ? value : undefined)
@@ -78,7 +80,8 @@ function openProject(xcodeproj: string, configuration = 'Debug') {
 
   const settingsOf = (configurationList: Value | undefined, before: Record<string, string>): Record<string, string> => {
     const all = list(object(configurationList).buildConfigurations).map(object)
-    const chosen = all.find(item => item.name === configuration) ?? all[0] ?? {}
+    // A project can have several of a kind, such as "Release Staging".
+    const chosen = all.find(item => item.name === configuration) ?? all.find(item => text(item.name)?.startsWith(configuration)) ?? all[0] ?? {}
     // An .xcconfig file is in the project itself, or somewhere in a folder that is.
     const anchor = paths.get(text(chosen.baseConfigurationReferenceAnchor) ?? '')
     const file = anchor ? join(anchor, text(chosen.baseConfigurationReferenceRelativePath) ?? '') : paths.get(text(chosen.baseConfigurationReference) ?? '')
@@ -86,7 +89,8 @@ function openProject(xcodeproj: string, configuration = 'Debug') {
       .map(([key, value]): Setting => [key, Array.isArray(value) ? list(value).join(' ') : text(value) ?? ''])
       // One with a condition wins over the one without.
       .sort(([a], [b]) => Number(a.includes('[')) - Number(b.includes('[')))
-    return withSettings(before, [...file ? readXcconfig(file) : [], ...own], text(chosen.name) ?? configuration)
+    // Another setting can have its name in it, such as the place of an Info.plist.
+    return withSettings({ ...before, CONFIGURATION: text(chosen.name) ?? configuration }, [...file ? readXcconfig(file) : [], ...own], text(chosen.name) ?? configuration)
   }
   // Xcode takes these two from the project itself.
   const shared = settingsOf(main.buildConfigurationList, { PROJECT_NAME: basename(xcodeproj, '.xcodeproj'), DEVELOPMENT_LANGUAGE: text(main.developmentRegion) ?? 'en' })
@@ -174,6 +178,7 @@ export function readAppTargets(xcodeproj: string, configuration = 'Debug'): AppT
       resources: all.filter(file => !compiled.has(extname(file)) && !ignored.has(extname(file)) && file !== infoFile && basename(file) !== 'Info.plist'),
       products: namesOf(products), webProducts: products.filter(item => object(item.package).isa === 'XCRemoteSwiftPackageReference')
         .map(item => ({ name: text(item.productName) ?? '', identity: identityOf(text(object(item.package).repositoryURL) ?? '') })).sort((a, b) => (a.name < b.name ? -1 : 1)),
+      scripts: list(target.buildPhases).map(object).filter(phase => phase.isa === 'PBXShellScriptBuildPhase').map(phase => text(phase.shellScript) ?? ''),
       localPackages, remotePackages, settings, otherModules, ...(infoFile ? { infoFile } : {}),
     }]
   })
@@ -232,8 +237,8 @@ export function podTargetsIn(xcodeproj: string): PodTargets {
   return { usedBy, find }
 }
 
-/** Finds the project in a folder: the one at the top, or else the only one below it. */
-export function findXcodeproj(folder: string): string | undefined {
+/** The projects in a folder: those at the top, or else those below it. */
+export function findXcodeprojs(folder: string): string[] {
   const skipped = new Set(['node_modules', 'Pods', 'Carthage', 'DerivedData', 'build'])
   const look = (path: string, depth: number): string[] => {
     const names = readdirSync(path, { withFileTypes: true }).filter(entry => entry.isDirectory())
@@ -242,7 +247,12 @@ export function findXcodeproj(folder: string): string | undefined {
     return names.filter(entry => !entry.name.startsWith('.') && !skipped.has(entry.name)).sort((a, b) => a.name < b.name ? -1 : 1)
       .flatMap(entry => look(join(path, entry.name), depth - 1))
   }
-  const found = look(folder, 2)
+  return look(folder, 2)
+}
+
+/** Finds the project in a folder: the one at the top, or else the only one below it. */
+export function findXcodeproj(folder: string): string | undefined {
+  const found = findXcodeprojs(folder)
   if (found.length > 1) {
     throw new Error(`More than one Xcode project here: ${found.map(path => basename(path)).join(', ')}. Point at the folder of the one you want.`)
   }

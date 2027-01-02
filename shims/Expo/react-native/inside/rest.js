@@ -1,10 +1,13 @@
 // The smaller parts of React Native that its version for browsers doesn't have. Most of these do nothing on an iPhone either.
-import { createContext, forwardRef, useRef } from 'react'
+import { createContext, forwardRef, useRef, useSyncExternalStore } from 'react'
+import { unstable_batchedUpdates } from 'react-dom'
 import { version } from 'real:react-native/package.json'
+import TextAncestorContext from 'real:react-native-web/dist/exports/Text/TextAncestorContext'
 import PressResponder from 'real:react-native-web/dist/modules/usePressEvents/PressResponder'
 import EventEmitter from 'real:react-native-web/dist/vendor/react-native/vendor/emitter/EventEmitter'
 import VirtualizedSectionList from 'real:react-native-web/dist/vendor/react-native/VirtualizedSectionList'
 import Animated from '../Animated'
+import AppState from '../AppState'
 import Dimensions from '../Dimensions'
 import Text from '../Text'
 import View from '../View'
@@ -13,11 +16,23 @@ const once = make => { const ref = useRef(null); return ref.current ??= make() }
 export const useAnimatedValueXY = value => once(() => new Animated.ValueXY(value))
 export const useAnimatedColor = value => once(() => new Animated.Color(value))
 
-export { EventEmitter, VirtualizedSectionList, Text as unstable_NativeText, View as unstable_NativeView }
+const subscribe = tell => { const { remove } = AppState.addEventListener('change', tell); return remove }
+export const useAppState = () => useSyncExternalStore(subscribe, () => AppState.currentState)
+export const useVerticalBarEdgeIOS = () => null
+
+export const unstable_enableLogBox = () => {}
+/** Requests go out with the browser's own `fetch` and XMLHttpRequest. */
+export const Networking = { addListener: () => ({ remove() {} }), sendRequest() {}, abortRequest() {}, clearCookies: done => done?.(false) }
+
+export { EventEmitter, TextAncestorContext as unstable_TextAncestorContext, unstable_batchedUpdates, VirtualizedSectionList, Text as unstable_NativeText, View as unstable_NativeView }
 export const DeviceInfo = { getConstants: () => ({ Dimensions: { window: Dimensions.get('window'), screen: Dimensions.get('screen') }, isIPhoneX_deprecated: true }) }
+// What checked props before TypeScript did. Older packages put these together when they start, and nothing is checked here.
+export const ColorPropType = () => null, EdgeInsetsPropType = ColorPropType, PointPropType = ColorPropType
+export const ViewPropTypes = { style: ColorPropType, hitSlop: ColorPropType, pointerEvents: ColorPropType, testID: ColorPropType, onLayout: ColorPropType }
 export const DevMenu = { show() {} }
 export const DevSettings = { addMenuItem() {}, reload: () => window.location.reload(), onFastRefresh() {} }
-export const ReactNativeVersion = (([number, prerelease = null]) => { const [major, minor, patch] = number.split('.').map(Number); return { version: { major, minor, patch, prerelease } } })(version.split('-'))
+/** A class with the numbers themselves since React Native 0.89, and a `version` with them before that. */
+export const ReactNativeVersion = (([number, prerelease = null]) => { const [major, minor, patch] = number.split('.').map(Number), all = { major, minor, patch, prerelease }; return { ...all, version: all, getVersionString: () => version } })(version.split('-'))
 export const RootTagContext = createContext(1)
 export const registerCallableModule = () => {}
 export const Systrace = { isEnabled: () => false, setEnabled() {}, beginEvent() {}, endEvent() {}, beginAsyncEvent: () => 0, endAsyncEvent() {}, counterEvent() {} }
@@ -32,6 +47,7 @@ export const usePressability = config => {
 }
 
 // Android's.
+export const NativeDialogManagerAndroid = null
 const nothing = forwardRef(({ children, style }, ref) => <View ref={ref} style={style}>{children}</View>)
 export const DrawerLayoutAndroid = Object.assign(nothing, { positions: { Left: 'left', Right: 'right' } })
 export const ProgressBarAndroid = nothing

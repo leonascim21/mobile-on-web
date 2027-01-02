@@ -1,6 +1,10 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 // @ts-expect-error It is plain JavaScript, for a demo.
 import { isListed, pageWith, viewportOf, widthFor } from '../shims/Expo/modules/web-page.js'
+
+vi.mock('real:react-native-web/dist/modules/AssetRegistry', () => ({}))
+vi.mock('../shims/Expo/phone.js', () => ({}))
+vi.mock('../shims/Expo/bundle.js', () => ({ pictures: {}, files: { 'Web.bundle/index.html': 'app/bundle/files/Web.bundle/index.html', 'Web.bundle/my pictures/a.png': 'app/bundle/files/Web.bundle/my%20pictures/a.png' } }))
 
 it('leaves addresses for other apps to them', () => {
   const web = ['http://*', 'https://*']
@@ -29,4 +33,13 @@ it('reads many comments in a row at once', () => {
   const start = Date.now()
   expect(pageWith({ html: '<!-- a -->'.repeat(40) + '<p>', id: 3 }).startsWith('<script>')).toBe(true)
   expect(Date.now() - start).toBeLessThan(1000)
+})
+
+it('finds the pages and folders that Xcode puts in the app', async () => {
+  // @ts-expect-error It is plain JavaScript, for a demo.
+  const { placeInApp } = await import('../shims/Expo/react-native/inside/pictures.js')
+  const app = '/private/var/containers/Bundle/Application/9B17E0D2/App.app'
+  for (const name of ['Web.bundle/index.html', './Web.bundle/index.html?a=1#b', `${app}/Web.bundle/index.html`, `file://${app}/Web.bundle/index.html`]) expect(placeInApp(name), name).toBe('app/bundle/files/Web.bundle/index.html')
+  expect(['', app, `file://${app}/`, 'Web.bundle', 'Web.bundle/my%20pictures/'].map(placeInApp)).toEqual(['app/bundle/files/', 'app/bundle/files/', 'app/bundle/files/', 'app/bundle/files/Web.bundle/', 'app/bundle/files/Web.bundle/my%20pictures/'])
+  expect(['about:blank', 'https://example.com/', 'Web', 'app/assets/page.html', '/index.html'].map(placeInApp)).toEqual(Array(5).fill(undefined))
 })

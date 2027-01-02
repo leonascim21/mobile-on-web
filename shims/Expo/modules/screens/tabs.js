@@ -62,6 +62,7 @@ function Item({ item, isOn, tint, onlyIcon, isInline }) {
       <div className="rns-tabicon" style={{ color: own('tabBarItemIconColor'), ...isInline && { height: 24 } }}>
         <Icon icon={isOn ? item.selectedIcon ?? item.icon : item.icon} size={isInline ? 15 : 18} weight="medium" color={own('tabBarItemIconColor')} box={28} />
         {item.badge != null && item.badge !== '' ? <b style={{ background: cssColor(normal.tabBarItemBadgeBackgroundColor) }}>{item.badge === ' ' ? '' : item.badge}</b> : null}
+        {item.dot ? <i style={{ position: 'absolute', left: 'calc(50% + 10px)', top: 1, width: item.dot.size, height: item.dot.size, borderRadius: item.dot.size, background: cssColor(item.dot.color) }} /> : null}
       </div>
       {onlyIcon || !item.title ? null : <span style={{ fontFamily: font(state.tabBarItemTitleFontFamily), fontSize: state.tabBarItemTitleFontSize, fontWeight: state.tabBarItemTitleFontWeight, fontStyle: state.tabBarItemTitleFontStyle }}>{item.title}</span>}
     </div>
@@ -149,12 +150,12 @@ const first = element => { for (const one of element?.querySelectorAll('*') ?? [
 const itemOf = ({ screenKey, tabKey, title, badgeValue, ios, icon, selectedIcon, ...rest }) => {
   const own = { ...rest, icon, selectedIcon, ...ios }, known = system[own.systemItem], picture = own.icon?.ios ?? own.icon, other = own.selectedIcon?.ios ?? own.selectedIcon, isSearch = own.role === 'search' || own.systemItem === 'search'
   return {
-    key: screenKey ?? tabKey, title: title || known?.[0], label: own.tabBarItemAccessibilityLabel, testID: own.tabBarItemTestID, badge: badgeValue, isAlone: isSearch, isSearch, look: own.standardAppearance, edgeLook: own.scrollEdgeAppearance,
+    key: screenKey ?? tabKey, title: title || known?.[0], label: own.tabBarItemAccessibilityLabel, testID: own.tabBarItemTestID, badge: badgeValue, dot: own.dot, isAlone: isSearch, isSearch, look: own.standardAppearance, edgeLook: own.scrollEdgeAppearance,
     icon: picture ?? (known && { type: 'sfSymbol', name: known[1] }), selectedIcon: other,
   }
 }
 
-function Host({ children, style, navStateRequest: wanted, rejectStaleNavStateUpdates, tabBarHidden, nativeContainerStyle, colorScheme, direction, ios, onTabSelected, onTabSelectionRejected, onTabSelectionPrevented, onNativeFocusChange, tabBarBackgroundColor, ...rest }) {
+function Host({ children, style, navStateRequest: wanted, rejectStaleNavStateUpdates, tabBarHidden, nativeContainerStyle, colorScheme, direction, ios, onTabSelected, onTabSelectionRejected, onTabSelectionPrevented, onNativeFocusChange, tabBarBackgroundColor, ownBar, ...rest }) {
   const given = { ...rest, ...ios }, screens = useRef(new Map()).current, view = useRef(null), [, again] = useReducer(count => count + 1, 0)
   const now = useRef({ selected: wanted?.selectedScreenKey, provenance: 0, before: undefined }).current, [small, setSmall] = useState(false), [isAtEnd, setAtEnd] = useState(true), [field, setField] = useState()
   const all = [...screens.values()].sort((one, other) => (one.element.compareDocumentPosition(other.element) & 4 ? -1 : 1)), items = all.map(({ props }) => itemOf(props))
@@ -210,7 +211,7 @@ function Host({ children, style, navStateRequest: wanted, rejectStaleNavStateUpd
   useLayoutEffect(() => {
     const place = () => {
       const isInline = window.innerWidth > window.innerHeight, page = insetsOf(view.current)
-      const height = isHidden ? undefined : glass ? (page.bottom ? side : 12) + (isInline ? 48 : size) + (hasAccessory ? 48 + gap : 0) : (isInline ? 32 : size) + page.bottom
+      const height = isHidden ? undefined : ownBar ? ownBar.height : glass ? (page.bottom ? side : 12) + (isInline ? 48 : size) + (hasAccessory ? 48 + gap : 0) : (isInline ? 32 : size) + page.bottom
       for (const { key, element } of latest.current.all) {
         setSafe(element, { bottom: height })
         const isOn = key === now.selected
@@ -249,7 +250,7 @@ function Host({ children, style, navStateRequest: wanted, rejectStaleNavStateUpd
     <View style={[{ flex: 1, direction: direction === 'inherit' ? undefined : direction }, style, nativeContainerStyle]}>
       <div ref={view} className="rns-tabs">
         <HostContext.Provider value={host}>{children}</HostContext.Provider>
-        <TabBar {...{ items, selected: now.selected, isHidden, isSmall: small, isSearching, isAtEnd, look }} tint={given.tabBarTintColor} accessory={hasAccessory ? given.bottomAccessory : undefined} onPick={pick} onGrow={() => setSmall(false)} />
+        {ownBar ? ownBar.draw({ selected: now.selected, onPick: pick, isHidden }) : <TabBar {...{ items, selected: now.selected, isHidden, isSmall: small, isSearching, isAtEnd, look }} tint={given.tabBarTintColor} accessory={hasAccessory ? given.bottomAccessory : undefined} onPick={pick} onGrow={() => setSmall(false)} />}
       </div>
     </View>
   )

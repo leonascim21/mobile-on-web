@@ -4,7 +4,7 @@ import { both, partsOf, systemColor } from '../shims/Expo/react-native/inside/co
 // @ts-expect-error plain JavaScript
 import { fontFor } from '../shims/Expo/react-native/inside/fonts.js'
 // @ts-expect-error plain JavaScript
-import { onlyPlaces, isLayoutOnly, widestOf } from '../shims/Expo/react-native/inside/layout.js'
+import { onlyPlaces, isLayoutOnly, shapedBy, widestOf } from '../shims/Expo/react-native/inside/layout.js'
 // @ts-expect-error plain JavaScript
 import { glide, landing, restOf, restsOf, speedOf, stretched, unstretched } from '../shims/Expo/react-native/inside/physics.js'
 // @ts-expect-error plain JavaScript
@@ -33,6 +33,17 @@ it('keeps a view as wide as what it is in', () => {
   expect(widestOf({ marginLeft: 8, margin: 4 })).toBe('calc(100% - 8px - 4px)')
   expect(widestOf({ maxWidth: 800 })).toBe('min(100%, 800px)')
   for (const style of [{ width: 500 }, { position: 'absolute' }, { maxWidth: '50%' }, { flexBasis: 10 }]) expect(widestOf(style)).toBeUndefined()
+})
+
+it('gives what has a shape the other side from the one along its parent', () => {
+  const column = { flexDirection: 'column', alignItems: 'normal' }, row = { flexDirection: 'row', alignItems: 'center' }
+  // A browser stretches it.
+  expect(shapedBy({ height: 90, aspectRatio: 1 }, { width: 300, height: 90 }, column)).toEqual({ width: 'auto', alignSelf: 'flex-start' })
+  expect(shapedBy({ width: '100%', height: 60, aspectRatio: '5/2' }, { width: 300, height: 60 }, row)).toEqual({ height: 'auto' })
+  expect(shapedBy({ flex: 1, aspectRatio: 2, alignSelf: 'center' }, { width: 300, height: 200 }, column)).toEqual({ width: 'auto' })
+  // Without room, what grows would be gone.
+  expect(shapedBy({ flex: 1, height: 60, aspectRatio: 2 }, { width: 0, height: 0 }, { ...column, alignItems: 'center' })).toEqual({ width: 'auto', flexBasis: 'auto' })
+  for (const style of [{ width: '100%', aspectRatio: 1.5 }, { flex: 1, aspectRatio: 1.5 }]) expect(shapedBy(style, { width: 301, height: 201 }, column)).toBeUndefined()
 })
 
 it('knows the fonts of iOS', () => {

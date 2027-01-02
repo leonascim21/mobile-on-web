@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { basename, extname, join, relative, resolve } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { readManifest } from './expo/project.ts'
 import { compiledLines, isGiven } from './generate/conditions.ts'
 import { conditionsOf } from './generate/package.ts'
@@ -56,19 +56,24 @@ export const secrets: [string, RegExp][] = [
   ['possible secret', /\b\w*(?:api_?key|secret|password|access_?token)\w*\s*(?::\s*String\s*)?=\s*"[^"\\\s]{12,}"/i],
 ]
 
-export function kindOf(folder: string): 'ios' | 'expo' | undefined {
+export function kindOf(folder: string): 'ios' | 'expo' | 'react-native' | undefined {
   if (!existsSync(folder)) throw new Error(`There is no folder at ${resolve(folder)}`)
-  const manifest = readManifest(folder)
+  const manifest = readManifest(folder), root = resolve(folder)
   if (manifest) {
     const { dependencies = {} } = manifest
     // An Expo project can have a generated ios folder, so this comes first.
     if (dependencies.expo) return 'expo'
-    if (dependencies['react-native']) throw new Error('This is a React Native project without Expo, which isn’t supported.')
+    if (dependencies['react-native']) return 'react-native'
   }
-  return findXcodeproj(folder) ? 'ios' : undefined
+  const isReactNative = (folder: string) => !!readManifest(folder)?.dependencies?.['react-native']
+  if (!manifest && /^ios$/i.test(basename(root)) && isReactNative(dirname(root))) throw new Error(`This is only the iOS side of a React Native app. Give the folder around it: ${dirname(root)}`)
+  const found = findXcodeproj(root)
+  // The app can also be in a folder below, such as next to its server.
+  if (found) for (let app = dirname(found); app !== root; app = dirname(app)) if (isReactNative(app)) throw new Error(`The React Native app is in a folder below. Give that one: ${app}`)
+  return found ? 'ios' : undefined
 }
 
-export const noProject = (folder: string) => new Error(`No Xcode project or Expo app found in ${folder}`)
+export const noProject = (folder: string) => new Error(`No Xcode project, Expo app or React Native app found in ${folder}`)
 
 /** What Xcode compiles and nothing here can, and storyboards and xibs that can't be read. A launch screen isn't missed: a demo has its own loading screen. */
 function notCompiled(folder: string, resources: string[]): string[] {
@@ -171,9 +176,9 @@ export function describePlaces(places: Place[]): string[] {
 export const describeSecrets = (secrets: Secret[]): string[] =>
   ['Check these before you publish. Anyone who opens a demo can read what is in it:', ...secrets.map(({ file, line, what }) => `    ${file}:${line} (${what})`)]
 
-/** The report for other programs. It gets passed on, so it leaves out the build settings, which can have keys in them, and what is secret in an address. */
+/** The report for other programs. It gets passed on, so it leaves out the build settings and scripts, which can have keys in them, and what is secret in an address. */
 export const asJson = (report: Report): string => JSON.stringify(report, (key, value) => (
-  key === 'settings' ? undefined : value instanceof Map ? [...value.values()] : typeof value === 'string' ? publicUrl(value) : value), 2)
+  key === 'settings' || key === 'scripts' ? undefined : value instanceof Map ? [...value.values()] : typeof value === 'string' ? publicUrl(value) : value), 2)
 
 export function describe(report: Report): string {
   const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`

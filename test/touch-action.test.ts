@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 // @ts-expect-error It is plain JavaScript, for the browser.
 import { freeFor, touchActionOf } from '../shims/Expo/modules/touch-action.js'
@@ -21,4 +22,14 @@ test('lets a page scroll only where all gestures of a view do, and where there i
   expect(touchActionOf(['xy', 'y'], ['y', 'x'])).toBe('pan-y')
   expect(touchActionOf(['xy'], [])).toBe('none')
   expect(touchActionOf(['y', 'x'], ['y', 'x'])).toBe('none')
+})
+
+test('knows what a gesture is doing, also an older one', () => {
+  const view = { style: { touchAction: 'none', userSelect: 'none' } }, list = { contains: (one: object) => one === view }, gestureHandlers: object[] = []
+  const code = readFileSync(new URL('../shims/Expo/react-native/inside/gestures.js', import.meta.url), 'utf8').replaceAll('export const', 'const')
+  const { hasGestureActive, isGestureActive, isGestureWaiting } = new Function('require', `${code}\nreturn { hasGestureActive, isGestureActive, isGestureWaiting }`)(() => ({ default: { instance: { gestureHandlers } } }))
+  const seen = (handler: object) => { gestureHandlers.splice(0, 1, { delegate: { view: { ...view, contains: () => false } }, ...handler }); return [hasGestureActive(), isGestureActive(list, false), isGestureWaiting(list)] }
+  expect([seen({ state: 4 }), seen({ getState: () => 4 })]).toEqual([[true, true, false], [true, true, false]])
+  const waiting = { delegate: { view } }
+  expect([seen({ ...waiting, state: 2 }), seen({ ...waiting, getState: () => 2 }), seen({ ...waiting, state: 2, disallowInterruption: true })]).toEqual([[false, false, true], [false, false, true], [false, false, false]])
 })

@@ -8,7 +8,7 @@ import { drawGround, drawNames, looks, visit } from './draw'
 import { project, side, unproject } from './world'
 
 css(`
-.mw-map{position:absolute;inset:0;overflow:hidden;border-radius:inherit;touch-action:none;outline:none;font-family:${font};-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+.mw-map{position:absolute;inset:0;overflow:clip;border-radius:inherit;touch-action:none;outline:none;font-family:${font};-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 .mw-map>canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .mw-map-items{position:absolute;inset:0;isolation:isolate;pointer-events:none}.mw-map-items>*{pointer-events:auto}.mw-map-items>.mw-map-place{position:absolute;left:0;top:0}
 .mw-map-me{position:absolute;left:-11px;top:-11px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
@@ -40,7 +40,7 @@ function regionOf({ x, y, zoom }, { width, height }) {
 /** Metres that a point of the screen is wide. */
 export const metresAt = (latitude, zoom) => 40075017 * Math.cos(radians(latitude)) / (side * 2 ** zoom)
 
-function make() {
+export function makeBoard() {
   const map = {
     size: { width: 0, height: 0 }, x: 0.5, y: 0.5, zoom: 2, heading: 0, pitch: 0, items: new Set(), options: {},
     limit() {
@@ -96,7 +96,7 @@ function make() {
     stop() { map.halt?.(); map.halt = undefined },
     add(item) { map.items.add(item); map.changed(); return () => { map.items.delete(item); map.changed() } },
     /** Goes somewhere, in a time. `around` is a point of the view that stays where it is. */
-    go({ x = map.x, y = map.y, zoom = map.zoom, heading = map.heading, pitch = map.pitch }, time = 0, { around, isGesture = false, done } = {}) {
+    go({ x = map.x, y = map.y, zoom = map.zoom, heading = map.heading, pitch = map.pitch }, time = 0, { around, isGesture = false, isStraight, done } = {}) {
       map.stop()
       if (!time || !map.size.width) {
         map.began(isGesture)
@@ -107,7 +107,7 @@ function make() {
       }
       const from = { x: map.x - Math.round(map.x - x), y: map.y, zoom: map.zoom, heading: map.heading, pitch: map.pitch }, turn = ((heading - from.heading) % 360 + 540) % 360 - 180, held = around && map.world(...around)
       // A long way goes out first and in again, as on a phone.
-      const way = Math.hypot(x - from.x, y - from.y) * side * 2 ** Math.min(from.zoom, zoom) / map.size.width, hop = around ? 0 : Math.min(Math.max(Math.log2(way / 1.6), 0), Math.max(Math.min(from.zoom, zoom) - 1, 0))
+      const way = Math.hypot(x - from.x, y - from.y) * side * 2 ** Math.min(from.zoom, zoom) / map.size.width, hop = around || isStraight ? 0 : Math.min(Math.max(Math.log2(way / 1.6), 0), Math.max(Math.min(from.zoom, zoom) - 1, 0))
       map.began(isGesture)
       map.halt = animate(time, part => {
         const eased = part < 0.5 ? 2 * part * part : 1 - 2 * (1 - part) ** 2, size = from.zoom + (zoom - from.zoom) * eased - hop * Math.sin(Math.PI * part) ** 2
@@ -229,7 +229,7 @@ const nice = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000
  */
 export const MapBoard = forwardRef(function MapBoard({ start, options, controls = {}, hasUser, tint = 'var(--blue)', className, children, onReady }, ref) {
   const root = useRef(), canvas = useRef(), compass = useRef(), scale = useRef(), map = useRef()
-  map.current ??= make()
+  map.current ??= makeBoard()
   const board = map.current, { inset = {} } = controls
   Object.assign(board, { options })
   useImperativeHandle(ref, () => board, [board])

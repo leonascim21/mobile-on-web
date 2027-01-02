@@ -1,6 +1,7 @@
 // The phone's disk for react-native-fs, react-native-blob-util and the packages they come from or became.
 import { DeviceEventEmitter } from 'react-native'
 import { provide } from '../react-native/NativeModules'
+import { hex, web } from '../native/crypto/bytes'
 import { bundle, caches, disk, documents, fromBase64, home, lend, load, md5, pathOf, temporary, toBase64, toBytes, toText, typeOf, uriOf } from '../native/system/disk'
 import { pickFiles, preview } from '../native/system/files'
 import { fileOf, photos } from '../native/system/photos'
@@ -8,7 +9,7 @@ import { shareFile } from '../native/system/share'
 
 const failure = (code, message) => Object.assign(new Error(message), { code })
 /** Paths aren't addresses: a `%` or `?` in one is part of a name. */
-const plain = path => (/^file:/.test(path) ? pathOf(path) : pathOf(uriOf(String(path))))
+const plain = path => (/^bundle-assets:\/\//.test(path) ? pathOf(uriOf(`${pathOf(bundle)}/${path.slice(16)}`)) : /^file:/.test(path) ? pathOf(path) : pathOf(uriOf(String(path))))
 const nameOf = path => path.split('/').pop()
 const missing = path => failure('ENOENT', `ENOENT: no such file or directory, open '${path}'`)
 function found(path) {
@@ -41,7 +42,7 @@ async function hash(path, kind) {
   const bytes = read(path), name = { sha1: 'SHA-1', sha256: 'SHA-256', sha384: 'SHA-384', sha512: 'SHA-512' }[kind]
   if (kind === 'md5') return md5(bytes)
   if (!name) throw failure('Error', `Invalid hash algorithm '${kind}'`)
-  return [...new Uint8Array(await crypto.subtle.digest(name, bytes))].map(one => one.toString(16).padStart(2, '0')).join('')
+  return hex(new Uint8Array(await web.subtle.digest(name, bytes)))
 }
 function group(name) {
   const path = `${pathOf(home)}/Groups/${name}`
@@ -85,7 +86,7 @@ const manager = (from, to) => ({
   writeFile: async (path, data) => write(path, from(data)), appendFile: async (path, data) => write(path, from(data), { append: true }), write: async (path, data, position) => write(path, from(data), { at: position }),
   unlink: async path => disk.remove(found(path).at), copyFile: async (one, other) => copy(one, other), copyFolder: async (one, other) => copy(one, other), moveFile: async (one, other) => copy(one, other, { move: true }),
   hash, touch: async (path, times, created) => { const { node } = found(path), { mtime = times, ctime = created } = times ?? {}; if (mtime) node.modified = +mtime; if (ctime) node.created = +ctime },
-  getFSInfo: async () => ({ totalSpace: space.total, freeSpace: space.free, totalSpaceEx: 0, freeSpaceEx: 0 }), getAllExternalFilesDirs: async () => [], scanFile: async () => null, pathForGroup: async name => group(name), pathForBundle: async name => { throw failure('ENOENT', `ENOENT: no bundle '${name}' found`) },
+  getFSInfo: async () => ({ totalSpace: space.total, freeSpace: space.free, totalSpaceEx: 0, freeSpaceEx: 0 }), getAllExternalFilesDirs: async () => [], scanFile: async () => null, pathForGroup: async name => group(name), pathForBundle: async name => { const path = `${pathOf(bundle)}/${name}.bundle`; if (disk.isFolder(path)) return path; throw failure('ENOENT', `ENOENT: no bundle '${name}' found`) },
   async downloadFile({ jobId, fromUrl, toFile, headers, backgroundTimeout, readTimeout }) {
     const { status, bytes } = await request(jobId, fromUrl, { headers, timeout: readTimeout ?? backgroundTimeout }, {
       begin: (response, all) => emit('DownloadBegin', { jobId, statusCode: response.status, contentLength: all, headers: Object.fromEntries(response.headers) }), tell: (size, all) => emit('DownloadProgress', { jobId, contentLength: all, bytesWritten: size }),

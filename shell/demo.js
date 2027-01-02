@@ -29,6 +29,24 @@ export function languageFor(asked, languages) {
   }
 }
 
+/** Dates and numbers are in this language too where the app asks for none, as on a phone. A browser takes its own for those, whatever the page says. */
+export function speak(language, { Intl, Date, Number, BigInt, String } = globalThis) {
+  // An empty list asks for none either, as in `toLocaleTimeString([], …)`.
+  const own = asked => (asked === undefined || Array.isArray(asked) && !asked.length ? language : asked)
+  for (const name of Object.getOwnPropertyNames(Intl)) {
+    if (!Intl[name]?.supportedLocalesOf) continue
+    const withOwn = ([asked, ...rest]) => [own(asked), ...rest]
+    Intl[name] = new Proxy(Intl[name], { construct: (real, list, target) => Reflect.construct(real, withOwn(list), target), apply: (real, self, list) => Reflect.apply(real, self, withOwn(list)) })
+    Object.defineProperty(Intl[name].prototype, 'constructor', { value: Intl[name], writable: true, configurable: true })
+  }
+  for (const [{ prototype }, ...names] of [[Date, 'toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'], [Number, 'toLocaleString'], [BigInt, 'toLocaleString']]) for (const name of names) {
+    const real = prototype[name]
+    Object.defineProperty(prototype, name, { value(asked, look) { return real.call(this, own(asked), look) }, writable: true, configurable: true })
+  }
+  const { localeCompare } = String.prototype
+  Object.defineProperty(String.prototype, 'localeCompare', { value(other, asked, look) { return localeCompare.call(this, other, own(asked), look) }, writable: true, configurable: true })
+}
+
 /**
  * Local storage for one demo. Demos on the same site don't see each other's data, launch arguments
  * win over saved settings without being saved themselves, and where a browser refuses storage
@@ -304,9 +322,55 @@ function lostClass(closed) {
   return Object.assign(Lost, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: closed })
 }
 
+/**
+ * WebRTC for an app that makes calls. No policy covers it, so its help servers have to be live ones as well. Without any
+ * live server nobody can have brought the callers together, and a connection only reaches others on this page.
+ */
+export function demoCalls(Real, live) {
+  const { prototype } = Real, { setLocalDescription, setRemoteDescription, addIceCandidate, setConfiguration } = prototype, mine = new Set()
+  const isLive = address => { const host = /^(?:stun|turn)s?:(\[[^\]]*\]|[^:?]*)/.exec(address)?.[1]; return live.some(one => covers({ host: one.host.replace(/:\d+$/, '') }, host)) }
+  const settle = options => ({
+    ...options, iceServers: (options?.iceServers ?? []).flatMap(({ urls, url = urls, ...rest }) => {
+      const all = [url].flat().filter(one => typeof one === 'string'), left = all.filter(isLive)
+      for (const one of all) if (!left.includes(one)) once(`[demo] Calls go without ${one}, which isn’t a live server of this demo ("live" in mobile-on-web.json).`)
+      return left.length ? [{ ...rest, urls: left }] : []
+    }),
+  })
+  const keyOf = line => line.trim().replace(/^a=/, '').split(' ').slice(0, 6).join(' ')
+  const may = line => live.length > 0 || mine.has(keyOf(line))
+  // Lines end where the browser ends them. A pattern takes more for an end, and would leave the rest of such a line.
+  const isCandidate = line => /^a=candidate:/i.test(line)
+  const withoutOthers = ({ type, sdp }) => ({ type, sdp: sdp == null ? undefined : `${sdp}`.split('\n').filter(line => !isCandidate(line) || may(line)).join('\n') })
+  const Calls = new Proxy(Real, {
+    construct(_, [options], made) {
+      const one = Reflect.construct(Real, [settle(options)], made)
+      // Only what the browser itself found: an app can send such an event too.
+      one.addEventListener('icecandidate', ({ isTrusted, candidate }) => { if (isTrusted && candidate?.candidate) mine.add(keyOf(candidate.candidate)) })
+      return one
+    },
+  })
+  Object.defineProperties(prototype, {
+    constructor: { value: Calls },
+    setConfiguration: { value(options) { return setConfiguration.call(this, settle(options)) } },
+    setLocalDescription: { async value(description, ...rest) {
+      await setLocalDescription.call(this, ...description ? [withoutOthers(description)] : [], ...rest)
+      for (const line of this.localDescription?.sdp.split('\n') ?? []) if (isCandidate(line)) mine.add(keyOf(line))
+    } },
+    setRemoteDescription: { async value(description, ...rest) { return setRemoteDescription.call(this, withoutOthers(description), ...rest) } },
+    addIceCandidate: { async value(given, ...rest) {
+      if (!given) return addIceCandidate.call(this, given, ...rest)
+      // Read once, so that what is looked at is what is used.
+      const { candidate, sdpMid, sdpMLineIndex, usernameFragment } = given, line = `${candidate ?? ''}`
+      if (!line || may(line)) return addIceCandidate.call(this, { candidate: line, sdpMid, sdpMLineIndex, usernameFragment }, ...rest)
+    } },
+  })
+  return Calls
+}
+
 /** Ways out that no app needs. The first two aren’t even covered by a policy. */
-function closeOthers(window) {
-  for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) Object.defineProperty(window, name, { value: undefined })
+function closeOthers(window, calls) {
+  Object.defineProperty(window, 'RTCPeerConnection', { value: calls, writable: !!calls })
+  for (const name of ['webkitRTCPeerConnection', 'WebTransport']) Object.defineProperty(window, name, { value: undefined })
 }
 /** The same, for what a page of the app may well use: it fails, but the page's script goes on. */
 function loseOthers(window) {
@@ -542,7 +606,7 @@ export function demoPlayback(prototype, page) {
 }
 
 /** Puts it all in place, and gives back the arguments and what silences the app. `?args=-screen%20home` in the address wins over the demo's own arguments, and `?lang=de` over its language. */
-export function install({ launch, requests, version, language, live: built = [], pages = [] }) {
+export function install({ launch, requests, version, language, live: built = [], pages = [], calls = false }) {
   const base = document.baseURI, live = liveHosts(built, location), policy = pagePolicy(live, base), real = window.fetch.bind(window)
   // First, because a frame made before it wouldn't have it.
   document.head.append(Object.assign(document.createElement('meta'), { httpEquiv: 'Content-Security-Policy', content: policy }))
@@ -562,7 +626,7 @@ export function install({ launch, requests, version, language, live: built = [],
   window.Audio = class extends Audio { constructor(address) { super(); if (address !== undefined) this.src = address } }
   const silence = demoPlayback(HTMLMediaElement.prototype, window)
   window.WebSocket = demoSocket(window.WebSocket, requests, base, live)
-  closeOthers(window)
+  closeOthers(window, calls && window.RTCPeerConnection ? demoCalls(window.RTCPeerConnection, live) : undefined)
   loseOthers(window)
   demoFrames(HTMLIFrameElement.prototype, window, policy)
   return { args: words, silence }

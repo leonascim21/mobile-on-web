@@ -23,6 +23,10 @@ https://sqlite.org, public domain.
 
 - `shims/Expo/native/sqlite/wasm.js` is SQLite as WebAssembly, unchanged from [@sqlite.org/sqlite-wasm](https://github.com/sqlite/sqlite-wasm). `scripts/sqlite.mjs` writes it. The JavaScript around it is ours.
 
+## noble
+
+`shims/Expo/native/crypto/noble` has hashes, ciphers and elliptic curves of [noble-hashes](https://github.com/paulmillr/noble-hashes), [noble-ciphers](https://github.com/paulmillr/noble-ciphers) and [noble-curves](https://github.com/paulmillr/noble-curves), Copyright Paul Miller, Copyright Thomas Pornin, MIT licence. `scripts/crypto.mjs` packs them, otherwise unchanged. The code around them is ours. The licence is in `shell/licences/noble.txt`.
+
 ## Inter and Open Runde
 
 Two fonts with the SIL Open Font License 1.1. A demo uses them where the browser can't use Apple's.
@@ -45,6 +49,14 @@ Both are changed: they have fewer characters, and another size and spacing. `scr
 `shims/Expo/kit/map/land.json` has the coasts, borders and names of countries for drawn maps, made by `scripts/land.mjs` from [world-atlas](https://github.com/topojson/world-atlas), Copyright 2013-2019 Michael Bostock, ISC licence. The licence is in `shell/licences/world-atlas.txt`.
 
 The data itself is [Natural Earth](https://www.naturalearthdata.com)'s, which is in the public domain.
+
+## BlurHash and ThumbHash
+
+`shims/Expo/kit/hashes.js` reads and writes the blurred pictures of [BlurHash](https://github.com/woltapp/blurhash), Copyright 2018 Wolt Enterprises, and [ThumbHash](https://github.com/evanw/thumbhash), Copyright 2023 Evan Wallace, and is made after their own code. Both have the MIT licence, which is in `shell/licences/hashes.txt`.
+
+## DGCharts
+
+`shims/Expo/modules/charts.js` and `shims/Expo/kit/chart-maths.js` draw charts as [DGCharts](https://github.com/ChartsOrg/Charts) does, by the same rules, written anew in JavaScript. Copyright 2016-2019 Daniel Cohen Gindi & Philipp Jahoda, Apache licence 2.0, which is in `shell/licences/dgcharts.txt`.
 
 ## In a finished demo
 

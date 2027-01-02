@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, us
 import { View } from 'react-native'
 import { provide, provideViews, silent } from '../react-native/NativeModules'
 import { Media } from './media'
+import { inBundle } from '../react-native/inside/pictures'
 import { see } from '../native/system/scene'
 
 const call = name => async (view, ...values) => view?.[name]?.(...values)
@@ -14,7 +15,7 @@ provide({
   VideoDecoderInfoModule: silent(), VideoDecoderProperties: silent(),
 })
 
-const fits = { contain: 'contain', cover: 'cover', stretch: 'fill', center: 'none', none: 'contain' }
+const fits = { contain: 'contain', cover: 'cover', stretch: 'fill', center: 'none', none: 'contain', ScaleNone: 'contain', ScaleToFill: 'fill', ScaleAspectFit: 'contain', ScaleAspectFill: 'cover' }
 const wide = { position: 'fixed', inset: 0, width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', margin: 0, padding: 0, border: 0, backgroundColor: '#000', zIndex: 400 }
 
 const Video = forwardRef(function Video(props, ref) {
@@ -48,7 +49,8 @@ const Video = forwardRef(function Video(props, ref) {
     setPretends(false)
     if (!src?.uri) return one.unload()
     tell('onVideoLoadStart', { src: { uri: src.uri, type: src.type ?? '', isNetwork: !!src.isNetwork }, drm: null })
-    one.load(src.uri)
+    // One that Xcode puts in the app has its name, and the ending can be apart.
+    one.load((src.type && inBundle(`${src.uri}.${src.type}`)) || { uri: src.uri })
     if (!latest.current.paused) one.play()
   }, [JSON.stringify(src)])
   useEffect(() => { const one = media.current; if (paused) one.pause(); else one.play() }, [paused])
@@ -108,4 +110,6 @@ const Video = forwardRef(function Video(props, ref) {
     </View>
   )
 })
+// Before version 6 it asks for these by name.
+Video.Constants = { ScaleNone: 'ScaleNone', ScaleToFill: 'ScaleToFill', ScaleAspectFit: 'ScaleAspectFit', ScaleAspectFill: 'ScaleAspectFill' }
 provideViews({ RCTVideo: Video })

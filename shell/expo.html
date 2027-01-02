@@ -73,15 +73,21 @@ new MutationObserver(() => {
 }).observe(root, { childList: true })
 
 try {
-  const { install } = await import('./app/demo.js?v={{version}}')
+  const { install, speak } = await import('./app/demo.js?v={{version}}')
   const { language, path, ...setup } = {{setup}}, query = new URLSearchParams(location.search)
   silence.push(install({ ...setup, launch: [], version: '{{version}}' }).silence)
   // The screen it opens on, which shims/Expo/address.js reads.
   const screen = query.get('path') ?? path
   if (screen) app.dataset.path = screen
   // As if the visitor's phone were set to it.
-  const spoken = query.get('lang')?.match(/^[a-z]{2,3}(?:[-_][\w-]+)?$/i)?.[0] ?? language
-  if (spoken) for (const [name, value] of [['language', spoken.replaceAll('_', '-')], ['languages', [spoken.replaceAll('_', '-')]]]) Object.defineProperty(navigator, name, { value, configurable: true })
+  const spoken = (query.get('lang')?.match(/^[a-z]{2,3}(?:[-_][\w-]+)?$/i)?.[0] ?? language)?.replaceAll('_', '-')
+  if (spoken) {
+    for (const [name, value] of [['language', spoken], ['languages', [spoken]]]) Object.defineProperty(navigator, name, { value, configurable: true })
+    // One that no browser knows would stop every date.
+    try { if (Intl.DateTimeFormat.supportedLocalesOf(spoken).length) speak(spoken) } catch { /* It isn't the name of a language. */ }
+  }
+  // There is none on an iPhone, so that apps and packages put their own there, which a browser doesn't allow by itself.
+  Object.defineProperty(window, 'crypto', { value: window.crypto, writable: true, configurable: true })
   // The app's files, which it can ask for without waiting. A demo that never had any doesn't look.
   const disk = { name: `${location.pathname.replace(/[^/]*$/, '')}:disk`, files: [] }
   if (localStorage.getItem('phone/disk')) await new Promise(done => {

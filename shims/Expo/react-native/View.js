@@ -14,6 +14,7 @@ import './inside/scroller'
 import { shadowOf } from './inside/style'
 import { addRules, classed } from './inside/sheet'
 import { useResponder } from './inside/responder'
+import { useShape } from './inside/shape'
 
 // Whether a touch may land below a view is inherited as `--touch`. So a view can leave its own place to what is behind it, and
 // what is in it still knows whether something further up allows a touch at all.
@@ -21,19 +22,22 @@ addRules(`
 .rn-view { align-content: flex-start; align-items: stretch; background-color: transparent; border: 0 solid black; box-sizing: border-box; display: flex; flex-basis: auto; flex-direction: column; flex-shrink: 0; list-style: none; margin: 0; min-height: 0; min-width: 0; padding: 0; position: relative; text-decoration: none; z-index: 0 }
 .rn-fit { max-width: 100% }
 .rn-in-text { display: inline-flex }
-.rn-through > *, .rn-box-none > * { pointer-events: var(--touch, auto) }
-.rn-box-only > * { pointer-events: none; --touch: none }
-.rn-through, .rn-box-none { pointer-events: none }
-.rn-none, [pointerevents=none] { pointer-events: none; --touch: none }
-[pointerevents=auto] { pointer-events: auto; --touch: auto }
+/* What grows starts at the size of what is in it, unless its parent has a size of its own. To a browser, all that scrolls has one. */
+.rn-unsized > .rn-grows, .rn-unsized > .flex-1 { flex-basis: auto !important }
+/* An animation that changes who gets a touch says so in an attribute, which then counts and not the class from React. */
+.rn-through > *, .rn-box-none:where(:not([pointerevents])) > *, [pointerevents=box-none] > * { pointer-events: var(--touch, auto) }
+.rn-box-only:where(:not([pointerevents])) > *, [pointerevents=box-only] > * { pointer-events: none; --touch: none }
+.rn-through, .rn-box-none, [pointerevents=box-none] { pointer-events: none }
+.rn-none:where(:not([pointerevents])), [pointerevents=none] { pointer-events: none; --touch: none }
+[pointerevents=auto], [pointerevents=box-only] { pointer-events: var(--touch, auto) }
 /* Something in the page, and not React, set this: a package for gestures listens here, or an animation takes the touches away. */
 .rn-through[style*="touch-action"] { pointer-events: var(--touch, auto) }
 [style*="pointer-events: none"] { --touch: none }
-/* Nobody can touch what nobody can see. */
-.rn-view[style*="opacity: 0;"] { pointer-events: none; --touch: none }`)
+/* Nobody can touch what nobody can see. An animation shows it without React, which then still has it as it was at first. */
+.rn-hidden:not([style*="opacity:"]), .rn-view[style*="opacity: 0;"] { pointer-events: none; --touch: none }`)
 
-const view = classed('rn-view'), fit = classed('rn-fit'), inText = classed('rn-in-text')
-const touches = { through: classed('rn-through'), none: classed('rn-none'), 'box-none': classed('rn-box-none'), 'box-only': classed('rn-box-only') }
+const view = classed('rn-view'), fit = classed('rn-fit'), inText = classed('rn-in-text'), grows = classed('rn-grows')
+const touches = { through: classed('rn-through'), none: classed('rn-none'), hidden: classed('rn-hidden'), 'box-none': classed('rn-box-none'), 'box-only': classed('rn-box-only') }
 
 const forwardedNames = { ...forwarded.defaultProps, ...forwarded.accessibilityProps, ...forwarded.clickProps, ...forwarded.focusProps, ...forwarded.keyboardProps, ...forwarded.mouseProps, ...forwarded.touchProps, ...forwarded.styleProps, href: true, lang: true, onScroll: true, onWheel: true, pointerEvents: false }
 
@@ -51,14 +55,15 @@ const View = forwardRef((props, forwardedRef) => {
   useResponder(host, props)
 
   const own = props.dir || (props.lang != null ? getLocaleDirection(props.lang) : null)
-  const passed = pick(props, forwardedNames), flat = StyleSheet.flatten(props.style)
+  const passed = pick(props, forwardedNames), flat = StyleSheet.flatten(props.style), shaped = useShape(host, flat)
   const touch = props.pointerEvents ?? flat.pointerEvents, widest = widestOf(flat)
   passed.dir = own
-  passed.style = [view, isInText && inText, widest === '100%' && fit, props.style]
+  passed.style = [view, isInText && inText, widest === '100%' && fit, flat.flex > 0 && flat.flexBasis == null && grows, props.style]
   if (widest && widest !== '100%') passed.style.push({ maxWidth: widest })
+  if (shaped) passed.style.push(shaped)
   if (flat.pointerEvents) passed.style.push({ pointerEvents: null })
-  if (flat.opacity === 0) passed.style.push(touches.none)
-  else if (touch && touch !== 'auto') passed.style.push(touches[touch])
+  if (flat.opacity === 0) passed.style.push(touches.hidden)
+  if (touch && touch !== 'auto') passed.style.push(touches[touch])
   else if (isLayoutOnly(props, flat)) passed.style.push(touches.through)
   if (flat.overflow === 'scroll') passed.style.push({ overflow: 'hidden' })
   if (flat.shadowOpacity > 0) {

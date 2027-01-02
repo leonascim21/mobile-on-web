@@ -17,7 +17,7 @@ addRules(`
 /* What a list is in gets no taller than the screen, as on a phone, where the list then scrolls. */
 [data-has-scroll] { max-height: 100% }`)
 
-const scroll = classed('rn-scroll'), scrollX = classed('rn-scroll-x'), still = classed('rn-still'), contentX = classed('rn-content-x'), contentMiddle = classed('rn-content-middle'), sticky = classed('rn-sticky')
+const scroll = classed('rn-scroll'), scrollX = classed('rn-scroll-x'), still = classed('rn-still'), contentX = classed('rn-content-x'), contentMiddle = classed('rn-content-middle'), sticky = classed('rn-sticky'), unsized = classed('rn-unsized')
 const ScrollViewContext = createContext(null)
 
 /** How much of this view is under the status bar and the home indicator, without what an animation of its screen does right now. */
@@ -66,6 +66,7 @@ const ScrollView = forwardRef((props, forwardedRef) => {
       },
       scrollToEnd: options => one.scrollTo(Infinity, options?.animated !== false),
       flashScrollIndicators: () => one.showBar(),
+      setScrolls: can => { one.props = { ...one.props, scrollEnabled: can }; node.classList.toggle('rn-still', !can) },
       getScrollResponder: () => node, getScrollableNode: () => node, getNativeScrollRef: () => node, getInnerViewNode: () => content.current, getInnerViewRef: () => content.current,
       scrollResponderScrollTo: (x, y, animated) => node.scrollTo(typeof x === 'object' ? x : { x, y, animated }), scrollResponderScrollToEnd: options => node.scrollToEnd(options), scrollResponderFlashScrollIndicators: () => one.showBar(),
       scrollResponderZoomTo() {}, scrollResponderScrollNativeHandleToKeyboard() {},
@@ -144,12 +145,16 @@ const ScrollView = forwardRef((props, forwardedRef) => {
   const inside = sticks ? Children.toArray(children).map((child, index) => (sticks.has(index)
     ? <View key={child.key ?? index} collapsable={false} style={sticky} ref={node => { if (node) headers.current.set(index, node); else headers.current.delete(index) }}>{child}</View> : child)) : children
 
+  const own = StyleSheet.flatten(contentContainerStyle) ?? {}, along = own.flexDirection ?? (horizontal ? 'row' : 'column')
+  const isSized = own.flex > 0 || own.flexBasis != null || own.$$css || along.startsWith('row') !== !!horizontal || own[horizontal ? 'width' : 'height'] != null
+
+  // Whether a touch belongs to a list as soon as it starts is up to the list, on a phone as well, whatever is asked of it.
   return (
     <ScrollViewContext.Provider value={horizontal ? horizontalContext : verticalContext}>
-      <View {...others} dataSet={{ ...others.dataSet, taps: keyboardShouldPersistTaps }} collapsable={false} onStartShouldSetResponderCapture={others.onStartShouldSetResponderCapture ?? isForKeyboard} ref={useMergeRefs(host, forwardedRef, scrollViewRef)} style={[scroll, horizontal && scrollX, style, scrollEnabled === false && still]}>
+      <View {...others} dataSet={{ ...others.dataSet, taps: keyboardShouldPersistTaps }} collapsable={false} onStartShouldSetResponder={undefined} onStartShouldSetResponderCapture={isForKeyboard} ref={useMergeRefs(host, forwardedRef, scrollViewRef)} style={[scroll, horizontal && scrollX, style, scrollEnabled === false && still]}>
         {refreshControl && <Pull.Provider value={pull}>{refreshControl}</Pull.Provider>}
         <View collapsable={false} ref={useMergeRefs(content, innerViewRef)} onLayout={onContentSizeChange && (({ nativeEvent: { layout } }) => onContentSizeChange(layout.width, layout.height))}
-          style={[{ maxWidth: 'none' }, horizontal && contentX, centerContent && contentMiddle, contentContainerStyle]}>{inside}</View>
+          style={[{ maxWidth: 'none' }, !isSized && unsized, horizontal && contentX, centerContent && contentMiddle, contentContainerStyle]}>{inside}</View>
       </View>
     </ScrollViewContext.Provider>
   )

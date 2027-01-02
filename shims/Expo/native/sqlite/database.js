@@ -102,8 +102,11 @@ engine.sqlite3_vfs_register(list([2, 4, 1024, 0, name, 0], disk), 1)
 
 class SQLiteError extends Error {
   constructor(db, code) {
-    super(db ? `Error code ${engine.sqlite3_errcode(db)}: ${text(engine.sqlite3_errmsg(db))}` : `Error code ${code}: ${text(engine.sqlite3_errstr(code))}`)
+    const number = db ? engine.sqlite3_errcode(db) : code, reason = text(db ? engine.sqlite3_errmsg(db) : engine.sqlite3_errstr(code))
+    super(`Error code ${number}: ${reason}`)
     this.code = 'ERR_INTERNAL_SQLITE_ERROR'
+    // What other packages than Expo’s say it with.
+    Object.defineProperties(this, { number: { value: number & 255 }, extended: { value: db ? engine.sqlite3_extended_errcode(db) : code }, reason: { value: reason } })
   }
 }
 
@@ -149,6 +152,8 @@ class Statement {
   rest() { const rows = []; for (let row; (row = this.step());) rows.push(row); return rows }
   reset() { this.check(engine.sqlite3_reset(this.pointer)) }
   get columns() { return Array.from({ length: engine.sqlite3_column_count(this.pointer) }, (_, index) => text(engine.sqlite3_column_name(this.pointer, index))) }
+  /** What each column was declared as, which a worked-out one wasn’t. */
+  get types() { return Array.from({ length: engine.sqlite3_column_count(this.pointer) }, (_, index) => text(engine.sqlite3_column_decltype(this.pointer, index))) }
   get isReader() { return !!engine.sqlite3_stmt_readonly(this.pointer) }
   finish() { if (!this.db.statements.delete(this)) return; engine.sqlite3_finalize(this.pointer) }
 }
@@ -174,23 +179,36 @@ export class Database {
       return number(out) ? new Statement(this, number(out)) : undefined
     })
   }
-  exec(sql) {
+  exec(sql) { this.each(sql, statement => { while (statement.check(engine.sqlite3_step(statement.pointer)) === ROW); }) }
+  /** Does something with every statement in a text, one after the other. */
+  each(sql, work) {
     lentText(sql, (start, out) => {
       const end = start + encode(sql).length
       for (let from = start; from < end; from = number(out + 4)) {
         this.check(engine.sqlite3_prepare_v2(this.pointer, from, -1, out, out + 4))
         if (!number(out)) continue
         const statement = new Statement(this, number(out))
-        try { while (statement.check(engine.sqlite3_step(statement.pointer)) === ROW); } finally { statement.finish() }
+        try { work(statement) } finally { statement.finish() }
       }
     })
   }
   get isBusy() { return !engine.sqlite3_get_autocommit(this.pointer) }
   get lastId() { return Number(engine.sqlite3_last_insert_rowid(this.pointer)) }
   get changes() { return engine.sqlite3_changes(this.pointer) }
+  get allChanges() { return engine.sqlite3_total_changes(this.pointer) }
   /** Tells what kind of change was made to which row. */
   watch(tell) {
     engine.sqlite3_update_hook(this.pointer, callable('iiiil', (_, kind, name, table, row) => tell(kind, text(name), text(table), Number(row)), true), 0)
+  }
+  /** Tells when changes are final, and when they are taken back. */
+  onCommit(tell) { engine.sqlite3_commit_hook(this.pointer, callable('i', () => { tell(); return 0 }), 0) }
+  onRollback(tell) { engine.sqlite3_rollback_hook(this.pointer, callable('i', () => tell(), true), 0) }
+  /** Gives SQL a function of ours, from texts to a number. */
+  define(name, count, work) {
+    lentText(name, pointer => this.check(engine.sqlite3_create_function(this.pointer, pointer, count, 1, 0, callable('iii', (context, count, values) => {
+      const told = Array.from({ length: count }, (_, index) => { const value = number(values + index * 4); return engine.sqlite3_value_type(value) === 5 ? null : text(engine.sqlite3_value_text(value)) })
+      engine.sqlite3_result_int(context, work(...told))
+    }, true), 0, 0)))
   }
   serialize(name) {
     return lentText(name, (schema, size) => {
@@ -216,6 +234,12 @@ export class Database {
       engine.sqlite3_backup_step(backup, -1)
       this.check(engine.sqlite3_backup_finish(backup))
     }))
+  }
+  /** Takes everything out of it, also for others that have it open. */
+  empty() {
+    const config = isOn => this.check(engine.sqlite3__wasm_db_config_ip(this.pointer, 1009, isOn, 0))
+    config(1)
+    try { this.exec('VACUUM') } finally { config(0) }
   }
   close() {
     for (const statement of [...this.statements]) statement.finish()

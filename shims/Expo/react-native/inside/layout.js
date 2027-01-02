@@ -56,3 +56,32 @@ export function widestOf(style) {
   const whole = margins.length ? `calc(100%${margins.map(value => ` - ${typeof value === 'number' ? `${value}px` : value}`).join('')})` : '100%'
   return maxWidth == null ? whole : `min(${whole}, ${maxWidth}px)`
 }
+
+/** Of `aspectRatio`, how much wider than high. */
+export const shapeOf = shape => { const [width, height = 1] = String(shape).split('/').map(Number); return width / height }
+
+/**
+ * On an iPhone the side of a box along its parent's direction makes the other one, even one that is given, and nothing stretches
+ * it. A browser stretches it all the same, and takes both sides as they are given. This is what makes up for that, for a box of
+ * this size in its `parent`. Nothing where the two agree.
+ */
+export function shapedBy(style, { width, height }, { flexDirection, alignItems }) {
+  const shape = shapeOf(style.aspectRatio), isInRow = flexDirection.startsWith('row'), { alignSelf = 'auto' } = style
+  const [along, real, factor] = isInRow ? [style.width, width, shape] : [style.height, height, 1 / shape], isGrowing = style.flex > 0 || style.flexGrow > 0
+  if (along == null && !isGrowing) return
+  // Sizes are whole numbers here.
+  const hasShape = Math.abs(real - (isInRow ? height : width) * factor) <= 1 + factor
+  // Without room in its parent, one that grows is as long as it says. A browser doesn't look at that then.
+  const isLost = isGrowing && hasShape && typeof along === 'number' && Math.abs(real - along) > 1
+  if (hasShape && !isLost) return
+  const isStretched = alignSelf === 'stretch' || (alignSelf === 'auto' && /normal|stretch/.test(alignItems))
+  return { [isInRow ? 'height' : 'width']: 'auto', ...isStretched && { alignSelf: 'flex-start' }, ...isLost && { flexBasis: 'auto' } }
+}
+
+const makesSize = ['aspectRatio', 'flex', 'flexGrow', 'flexBasis', 'minWidth', 'minHeight']
+/** What a picture gives to the size of its view: the sides that the style doesn't name. One it has as `undefined` is named, which is how apps take the picture's own size away. */
+export function sizesOf(style, { width, height }) {
+  // Packages name both in a browser when they have no size to give. Nothing would be left of the picture then, so no app does.
+  if ('width' in style && 'height' in style && style.width === undefined && style.height === undefined && style.position !== 'absolute' && !makesSize.some(name => style[name] != null)) return { width, height }
+  return { ...'width' in style ? {} : { width }, ...'height' in style ? {} : { height } }
+}

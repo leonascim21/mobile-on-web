@@ -5,6 +5,7 @@ import { Board, MapBoard, cameraFor, metresAt, usePlace } from '../kit/map/board
 import { looks } from '../kit/map/draw'
 import { Bubble, Pin } from '../kit/map/pins'
 import { Circle, Polygon, Polyline, color, eventOf, shapeOf } from '../kit/map/shapes'
+import { drawTiles, pictureOf } from '../kit/map/tiles'
 import { project, side, unproject } from '../kit/map/world'
 import { cssColor, look } from '../kit/style'
 import { addressAt } from '../native/system/place'
@@ -244,13 +245,6 @@ const Callout = forwardRef(function Callout({ tooltip, onPress, style, children 
 })
 const CalloutSubview = forwardRef(({ onPress, style, children, ...props }, ref) => <View {...props} ref={ref} style={style} onClick={() => onPress?.(eventOf({ action: 'callout-inside-press' }))}>{children}</View>)
 
-/** Pictures that are drawn on a map, each asked for once. */
-const pictures = new Map()
-function pictureOf(url, map) {
-  if (!pictures.has(url)) pictures.set(url, Object.assign(new window.Image(), { decoding: 'async', onload: () => map.changed(), src: url }))
-  const picture = pictures.get(url)
-  return picture.complete && picture.naturalWidth ? picture : undefined
-}
 const Overlay = shapeOf('Overlay', ({ image, bounds, opacity = 1, bearing = 0 }) => {
   const corners = map => map.path(bounds.map(([latitude, longitude]) => project({ latitude, longitude })))
   return {
@@ -291,32 +285,9 @@ const Heatmap = shapeOf('Heatmap', ({ points = [], radius = 20, opacity = 0.7, g
   },
 }))
 
-/** The first square that was asked for, by the address of a server. */
-const servers = new Map()
-/** Squares of a map from a server. Without one that answers, the drawn map stays. */
 const tilesOf = (name, addressOf) => shapeOf(name, props => {
-  const { minimumZ = 0, maximumZ = 20, maximumNativeZ = maximumZ, tileSize = 256, opacity = 1, flipY } = props
-  return {
-    zIndex: props.zIndex ?? -1,
-    draw(ctx, map) {
-      const z = Math.min(Math.round(map.zoom + Math.log2(256 / tileSize)), maximumNativeZ), world = 2 ** z, scale = side * 2 ** (map.zoom - z), far = Math.hypot(map.size.width, map.size.height) / 2 / scale
-      if (z < minimumZ || map.zoom > maximumZ + 1 || !props.urlTemplate) return
-      let first = servers.get(props.urlTemplate)
-      ctx.save()
-      ctx.globalAlpha = opacity
-      ctx.translate(map.size.width / 2, map.size.height / 2)
-      ctx.rotate(-map.heading * Math.PI / 180)
-      for (let row = Math.max(Math.floor(map.y * world - far), 0); row <= Math.min(Math.floor(map.y * world + far), world - 1); row++) for (let column = Math.floor(map.x * world - far); column <= Math.floor(map.x * world + far); column++) {
-        const url = addressOf(props.urlTemplate, ((column % world) + world) % world, flipY ? world - 1 - row : row, z, tileSize)
-        // Nothing comes from a server that isn't there, so the others wait for the first one.
-        if (first && url !== first && !pictures.get(first).naturalWidth) continue
-        if (!first) servers.set(props.urlTemplate, first = url)
-        const picture = pictureOf(url, map)
-        if (picture) ctx.drawImage(picture, (column - map.x * world) * scale, (row - map.y * world) * scale, scale + 0.5, scale + 0.5)
-      }
-      ctx.restore()
-    },
-  }
+  const { minimumZ, maximumZ, maximumNativeZ, tileSize = 256, opacity = 1, flipY, urlTemplate } = props
+  return { zIndex: props.zIndex ?? -1, draw(ctx, map) { ctx.globalAlpha = opacity; if (urlTemplate) drawTiles(ctx, map, { server: urlTemplate, least: minimumZ, most: maximumZ, last: maximumNativeZ, size: tileSize, isFlipped: flipY, addressOf: (...at) => addressOf(urlTemplate, ...at) }) } }
 })
 const UrlTile = tilesOf('UrlTile', (template, x, y, z) => template.replace(/\{(?:x|y|z|s)\}/g, one => ({ '{x}': x, '{y}': y, '{z}': z, '{s}': 'abc'[(x + y) % 3] })[one]))
 const WMSTile = tilesOf('WMSTile', (template, x, y, z, size) => {

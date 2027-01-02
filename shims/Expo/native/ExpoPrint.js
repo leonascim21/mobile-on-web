@@ -5,8 +5,8 @@ import { toPDF } from './system/pdf'
 import { toFile } from './system/photos'
 import { Bar, bottom, Sheet, show } from './system/ui'
 
-/** Draws a web page, sheet by sheet. Its scripts don’t run, and what it would load from a server is missing. */
-async function toPages(html, width, height, margins = {}) {
+/** Draws a web page, sheet by sheet. Its scripts don’t run, and what it would load from a server is missing. `over` draws on each sheet what isn’t in the page. */
+async function toPages(html, width, height, margins = {}, paper = '#fff', over) {
   const page = new DOMParser().parseFromString(html, 'text/html'), { top = 0, right = 0, bottom: low = 0, left = 0 } = margins, wide = width - left - right, tall = height - top - low
   for (const one of page.querySelectorAll('script, link')) one.remove()
   for (const one of page.querySelectorAll('img')) {
@@ -24,12 +24,13 @@ async function toPages(html, width, height, margins = {}) {
   const drawing = `<svg xmlns="http://www.w3.org/2000/svg" width="${wide}" height="${all}"><foreignObject width="100%" height="100%">${text}</foreignObject></svg>`, image = new window.Image()
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawing)}`
   await image.decode()
-  const pages = []
+  const pages = [], count = Math.min(200, Math.ceil(all / tall))
   for (let from = 0; from < all && pages.length < 200; from += tall) {
     const canvas = Object.assign(document.createElement('canvas'), { width: width * 2, height: height * 2 }), c = canvas.getContext('2d')
     c.scale(2, 2)
-    c.fillStyle = '#fff'
+    c.fillStyle = paper
     c.fillRect(0, 0, width, height)
+    over?.(c, pages.length + 1, count)
     c.beginPath(); c.rect(left, top, wide, tall); c.clip()
     c.drawImage(image, left, top - from, wide, all)
     let file
@@ -44,8 +45,8 @@ async function toPages(html, width, height, margins = {}) {
   }
   return pages
 }
-async function toFilePDF({ html = '', width = 612, height = 792, margins }) {
-  const pages = await toPages(html, width, height, margins), bytes = toPDF(pages, width, height)
+async function toFilePDF({ html = '', width = 612, height = 792, margins, paper, over }) {
+  const pages = await toPages(html, width, height, margins, paper, over), bytes = toPDF(pages, width, height)
   return { uri: await addBlob(`${caches}Print/`, new Blob([bytes]), newName('pdf')), numberOfPages: pages.length, bytes, pages }
 }
 

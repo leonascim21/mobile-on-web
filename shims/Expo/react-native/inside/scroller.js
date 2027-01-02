@@ -2,7 +2,7 @@
 // says when it is dragged and when it comes to rest. A finger on a real phone still scrolls as the browser has it.
 import { getResponderNode, terminateResponder } from 'real:react-native-web/dist/modules/useResponderEvents/ResponderSystem'
 import { isRTL } from './direction'
-import { cancelGestures, hasGesture, hasGestureActive, isGestureActive } from './gestures'
+import { cancelGestures, hasGesture, hasGestureActive, isGestureActive, isGestureWaiting } from './gestures'
 import { glide, landing, rateOf, restOf, restsOf, speedOf, stretched, unstretched } from './physics'
 import { hasTouch } from './responder'
 
@@ -11,8 +11,8 @@ const all = new WeakMap()
 const plain = Object.fromEntries(['scrollTop', 'scrollLeft'].map(name => [name, Object.getOwnPropertyDescriptor(Element.prototype, name)]))
 /** Safari on an iPhone pulls past the ends by itself. */
 const isSafari = CSS.supports('-webkit-touch-callout', 'none')
-// As far as react-native-gesture-handler waits as well, and that hears of it first.
-const slop = 10
+/** How far a finger goes before this scrolls, and before react-native-gesture-handler takes it for a gesture, which hears of it first. */
+const slop = 10, gestureSlop = 15
 
 export class Scroller {
   /** How far past its start (less than 0) or its end it is pulled. */
@@ -145,6 +145,7 @@ export class Scroller {
   }
   drag(pointer, time) {
     const { range, size, held, props } = this, low = -held
+    if (this.stop()) this.state = 'drag'
     let at = this.start - (pointer - this.pointer)
     if (at < low) at = props.bounces === false ? low : low + stretched(at - low, size)
     else if (at > range) at = props.bounces === false ? range : range + stretched(at - range, size)
@@ -154,11 +155,15 @@ export class Scroller {
   }
   drop(time) {
     const { at, range, size, props, before } = this, speed = speedOf(this.samples, time), rate = rateOf(props.decelerationRate)
+    const isSent = this.state === 'jump'
     this.holder = undefined
     const target = landing(at, speed, rate), isOut = at < 0 || at > range
     const rest = isOut ? undefined : restOf(props, { at: at - before, from: this.from - before, target: target - before, speed, size, end: Math.max(0, range - before - this.after) })
     const to = rest === undefined ? undefined : Math.min(range, rest + before)
     this.end(speed, to ?? Math.min(Math.max(0, target), range))
+    // Where the app sends it as a finger lets go is where it goes on a phone.
+    if (isSent && this.frame) { this.state = 'jump'; return }
+    if (this.state === 'jump' || this.at !== at) return
     // Asked only now: a RefreshControl holds on to the content when it is let go.
     const low = at < 0 ? -this.held : 0
     const way = glide({ from: at, speed, rate, to, low, high: range, bounces: props.bounces !== false })
@@ -376,7 +381,8 @@ function move(event, { clientX, clientY }) {
   }
   // What is around it has to be quicker than it to get the pointer.
   if (press.isLeft || !node || hasTouch() || isGestureActive(node, !isFar)) { press.isLeft = isFar || press.isLeft || !!node && press.isTaken; return }
-  if (!isFar) return
+  // On a phone both wait as long, and what is further inside wins.
+  if (!isFar || (Math.hypot(x, y) < gestureSlop && isGestureWaiting(node))) return
   const isX = Math.abs(x) > Math.abs(y), way = isX ? x : y
   const fits = press.chain.filter(one => one.props.scrollEnabled !== false && !!one.props.horizontal === isX && !isKept(one, press))
   const signed = fits.map(one => [one, one.side * (isFlipped(one, isX) ? -1 : 1)])

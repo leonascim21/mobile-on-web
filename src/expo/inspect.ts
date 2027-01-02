@@ -1,18 +1,21 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
+import type { Config } from '../config.ts'
 import { describePlaces, describeSecrets, type Place, type Secret, secrets } from '../inspect.ts'
-import { resolveFrom, standInsFor } from './install.ts'
+import { type BareApp, readBare, toolsFor } from './bare.ts'
+import { resolveFrom, standInsFor, versionIn } from './install.ts'
 import { fine, ours, type StandIn } from './modules.ts'
+import { type NativeModule, ownModules } from './native.ts'
 import { codeIn, type ExpoProject, importsIn, packageOf, withoutComments } from './project.ts'
 
 const { isNativeOnly } = createRequire(import.meta.url)(join(ours, 'native.cjs')) as { isNativeOnly: (folder: string, fine: string[]) => boolean }
 
 export interface ExpoReport {
-  kind: 'expo'
+  kind: 'expo' | 'react-native'
   root: string
-  /** The Expo version, or the range it asks for while its packages aren't installed. */
-  expo: string
+  /** The version of Expo, or of React Native if the app has no Expo, or the range it asks for while its packages aren't installed. */
+  version: string
   isInstalled: boolean
   codeFiles: string[]
   codeBytes: number
@@ -22,6 +25,10 @@ export interface ExpoReport {
   missing: { module: string, places: Place[] }[]
   /** Parts of the app that run on a server (`+api.ts`), and so not in a demo. */
   serverFiles: string[]
+  /** Native code of the app itself that its JavaScript can use. */
+  nativeModules: NativeModule[]
+  /** What of the Xcode project couldn't be read, or isn't in a demo. */
+  problems: string[]
   secrets: Secret[]
 }
 
@@ -29,12 +36,15 @@ export interface ExpoReport {
 const inCode: [string, RegExp][] = [...secrets, ['possible secret', /\b\w*(?:api_?key|secret|password|access_?token)\w*['"]?\s*[:=]\s*(['"`])(?!.*\bprocess\.env)[^'"`\\\s]{12,}\1/i]]
 const isSecretName = (name: string) => /KEY|SECRET|TOKEN|PASSWORD/.test(name)
 
-/** The keys in `extra` of an app's settings, where what the code asks for with `Constants.expoConfig.extra` often comes from a variable that is nowhere else. */
-export function secretsIn(extra: unknown, file: string, text: string): Secret[] {
+/**
+ * The keys in `extra` of an app's settings, where what the code asks for with `Constants.expoConfig.extra` often comes from a variable
+ * that is nowhere else, or in another part of them that is in the demo.
+ */
+export function secretsIn(extra: unknown, file: string, text: string, where = '"extra"'): Secret[] {
   return Object.entries(extra ?? {}).flatMap(([name, value]) => {
-    if (typeof value === 'object') return secretsIn(value, file, text)
+    if (typeof value === 'object') return secretsIn(value, file, text, where)
     if (typeof value !== 'string' || !(secrets.some(([, pattern]) => pattern.test(value)) || (/api_?key|secret|password|token/i.test(name) && /^\S{12,}$/.test(value)))) return []
-    return [{ file, line: text.split('\n').findIndex(line => line.includes(name)) + 1 || 1, what: `${name} in "extra", which the app can read` }]
+    return [{ file, line: text.split('\n').findIndex(line => line.includes(name)) + 1 || 1, what: `${name} in ${where}, which the app can read` }]
   })
 }
 
@@ -51,12 +61,26 @@ function variablesIn(root: string, files = ['.env', '.env.production', '.env.loc
   return found
 }
 
-export function inspectExpo(project: ExpoProject): ExpoReport {
+/** The first Expo SDK that demos work with. */
+const oldest = 50
+
+/** Why no demo can be made of an app, if it is made with something from before what works here. */
+export function tooOld({ root, isBare, manifest: { dependencies } }: ExpoProject): string | undefined {
+  if (isBare) {
+    try { toolsFor(versionIn(root, 'react-native') ?? dependencies!['react-native']!) } catch (error) { return (error as Error).message }
+    return
+  }
+  const sdk = Number(/^\D*(\d+)\./.exec(versionIn(root, 'expo') ?? dependencies?.expo ?? '')?.[1])
+  if (sdk < oldest) return `This app is made with Expo SDK ${sdk}, and demos work with SDK ${oldest} and later. Update its Expo first: https://docs.expo.dev/workflow/upgrading-expo-sdk-walkthrough/`
+}
+
+export function inspectExpo(project: ExpoProject, app?: BareApp | string, { overrides }: Pick<Config, 'overrides'> = { overrides: new Map() }): ExpoReport {
+  const bare = typeof app === 'object' ? app : project.isXcode ? readBare(project, app) : undefined
   const { root, manifest } = project, files = codeIn(project), variables = variablesIn(root)
-  const version = resolveFrom(root, 'expo/package.json')
+  const by = project.isBare ? 'react-native' : 'expo', version = resolveFrom(root, `${by}/package.json`)
   const report: ExpoReport = {
-    kind: 'expo', root, expo: version ? JSON.parse(readFileSync(version, 'utf8')).version : manifest.dependencies?.expo ?? '', isInstalled: project.isInstalled,
-    codeFiles: files, codeBytes: 0, packages: [], standIns: [], missing: [], serverFiles: files.filter(file => /\+(?:api|middleware)\.[jt]sx?$/.test(file)), secrets: [],
+    kind: by, root, version: version ? JSON.parse(readFileSync(version, 'utf8')).version : manifest.dependencies?.[by] ?? '', isInstalled: project.isInstalled,
+    codeFiles: files, codeBytes: 0, packages: [], standIns: [], missing: [], serverFiles: files.filter(file => /\+(?:api|middleware)\.[jt]sx?$/.test(file)), nativeModules: (bare?.nativeModules ?? ownModules(project)).filter(({ isView, name }) => !overrides.has(`Native${isView ? 'Views' : 'Modules'}.${name}`)), problems: [tooOld(project) ?? [], bare?.problems ?? []].flat(), secrets: [],
   }
   const asked = new Map<string, Place[]>()
   for (const file of files) {
@@ -73,9 +97,10 @@ export function inspectExpo(project: ExpoProject): ExpoReport {
       }
     })
   }
+  if (bare?.infoFile) report.secrets.push(...secretsIn(bare.exp.ios?.infoPlist, bare.infoFile, readFileSync(join(root, bare.infoFile), 'utf8'), 'the Info.plist'))
   // It takes the whole file, used or not.
   if (manifest.dependencies?.['react-native-config']) {
-    for (const [name, { file, line }] of variablesIn(root, [process.env.ENVFILE ?? '.env'], /./)) {
+    for (const [name, { file, line }] of variablesIn(root, [process.env.ENVFILE ?? bare?.envFile ?? '.env'], /./)) {
       if (isSecretName(name) && !report.secrets.some(one => one.file === file && one.line === line)) report.secrets.push({ file, line, what: `${name}, which react-native-config puts in the app` })
     }
   }
@@ -88,7 +113,7 @@ export function inspectExpo(project: ExpoProject): ExpoReport {
     if (!name || !(name in known)) continue
     packages.set(name, [...packages.get(name) ?? [], ...places])
     const manifestFile = one ? undefined : resolveFrom(root, `${name}/package.json`)
-    if (manifestFile && isNativeOnly(dirname(manifestFile), fine)) report.missing.push({ module: name, places })
+    if (manifestFile && !overrides.has(name) && isNativeOnly(dirname(manifestFile), fine)) report.missing.push({ module: name, places })
   }
   report.packages = [...packages.keys()].sort()
   report.standIns.sort((a, b) => (a.names[0]! < b.names[0]! ? -1 : 1))
@@ -100,7 +125,7 @@ export function describeExpo(report: ExpoReport): string {
   const files = report.codeFiles.length, pretend = report.standIns.filter(one => !one.works), works = report.standIns.filter(one => one.works)
   const other = report.packages.filter(name => name !== 'react-native' && !report.standIns.some(one => one.names.some(module => packageOf(module) === name)) && !report.missing.some(one => one.module === name))
   const lines = [
-    `Expo ${report.expo} app, ${files} code file${files === 1 ? '' : 's'} (${Math.round(report.codeBytes / 1024)} KB)`, '',
+    `${report.kind === 'expo' ? 'Expo' : 'React Native'} ${report.version} app, ${files} code file${files === 1 ? '' : 's'} (${Math.round(report.codeBytes / 1024)} KB)`, '',
     `As they are: ${other.join(', ') || 'none'}`,
   ]
   const names = (some: StandIn[]) => some.flatMap(one => {
@@ -111,6 +136,9 @@ export function describeExpo(report: ExpoReport): string {
   if (forWeb.length) lines.push(`In a version made for the browser: ${forWeb.join(', ')}`)
   if (pretend.length) lines.push(`Simulated, because a browser can’t do it: ${names(pretend).sort().join(', ')}`)
   if (report.missing.length) lines.push('', 'Native code with no browser version, so the app won’t build yet:', ...report.missing.flatMap(({ module, places }) => [`  ${module}`, ...describePlaces(places)]))
+  const own = report.nativeModules.map(({ isView, name, file, line }) => [`  Native${isView ? 'Views' : 'Modules'}.${name}`, `    ${file}:${line}`])
+  if (own.length) lines.push('', 'The app’s own native code, which isn’t in a demo. Its JavaScript finds these, but functions do nothing and views are empty. Give one that does something under "overrides" in mobile-on-web.json, by the name here:', ...own.flat())
+  if (report.problems.length) lines.push('', 'Good to know:', ...report.problems.map(one => `  ${one.replaceAll('`', '')}`))
   if (report.serverFiles.length) lines.push('', 'Runs on a server, so it isn’t in the demo. Give saved answers for these, under "requests" in mobile-on-web.json:', ...report.serverFiles.map(file => `    ${file}`))
   if (report.secrets.length) lines.push('', ...describeSecrets(report.secrets))
   lines.push('', report.isInstalled ? 'This looks at the app’s own code only. A build also finds what its packages use.'

@@ -497,7 +497,7 @@ export function pinsIn(file: string) {
 
 export async function build(folder: string, options: BuildOptions = {}): Promise<{ out: string, check?: Check }> {
   const kind = kindOf(resolve(folder))
-  if (kind === 'expo') return buildExpo(folder, options)
+  if (kind === 'expo' || kind === 'react-native') return buildExpo(folder, options)
   if (!kind) throw noProject(resolve(folder))
   if (!isSetUp()) throw new Error('The compiler or the browser frameworks this version needs aren’t installed yet. Run: mobile-on-web setup')
   const started = Date.now(), root = resolve(folder), fast = options.fast ?? false

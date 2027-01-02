@@ -1,10 +1,12 @@
 import { forwardRef, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import TextAncestorContext from 'real:react-native-web/dist/exports/Text/TextAncestorContext'
 import useMergeRefs from 'real:react-native-web/dist/modules/useMergeRefs'
-import { best, fromSet, resolve } from './inside/pictures'
+import { sizesOf } from './inside/layout'
+import { best, canDarken, fromSet, resolve } from './inside/pictures'
 import { addRules, classed } from './inside/sheet'
 import { tint } from './inside/tint'
 import StyleSheet from './StyleSheet'
+import useColorScheme from './useColorScheme'
 import View from './View'
 
 addRules(`
@@ -26,12 +28,16 @@ const load = uri => new Promise((done, fail) => {
   image.src = uri
 })
 
+/** Draws it again when the phone turns dark, for an app with pictures for that. */
+const useLook = canDarken ? useColorScheme : () => {}
+
 const Image = forwardRef((props, forwardedRef) => {
   const {
     source, src, srcSet, defaultSource, loadingIndicatorSource, style, width, height, alt, tintColor, blurRadius, resizeMode, onLoad, onLoadStart, onLoadEnd, onError, onProgress, onPartialLoad,
     capInsets, children, crossOrigin, draggable, fadeDuration, internal_analyticTag, progressiveRenderingEnabled, referrerPolicy, resizeMethod, resizeMultiplier, ...others
   } = props
   const host = useRef(null), isInText = useContext(TextAncestorContext), [size, setSize] = useState(), [shown, setShown] = useState(), [broken, setBroken] = useState()
+  useLook()
   const flat = StyleSheet.flatten(style), { resizeMode: fit = resizeMode ?? 'cover', tintColor: color = tintColor, objectFit } = flat
 
   const given = srcSet ? fromSet(srcSet, { width, height }) : src ? { uri: src, width, height } : source
@@ -43,10 +49,10 @@ const Image = forwardRef((props, forwardedRef) => {
   const calls = useRef()
   calls.current = { onLoadStart, onLoad, onLoadEnd, onError }
   useEffect(() => {
-    // One that didn't load gets another try when it is asked for again.
-    setBroken()
     if (!uri) return
     calls.current.onLoadStart?.({ nativeEvent: {} })
+    // One that didn't load gets another try when it is asked for again. At the start would be too late: it can fail before this runs.
+    return () => setBroken()
   }, [uri])
   const finish = (name, nativeEvent) => { calls.current[name]?.({ nativeEvent }); calls.current.onLoadEnd?.({ nativeEvent: {} }) }
 
@@ -68,9 +74,7 @@ const Image = forwardRef((props, forwardedRef) => {
         onError={isMain ? () => { setBroken(uri); finish('onError', { error: `Failed to load ${uri}` }) } : undefined} />
     )
   }
-  const sizes = {}
-  if (flat.width === undefined) sizes.width = width ?? all[0]?.width
-  if (flat.height === undefined) sizes.height = height ?? all[0]?.height
+  const sizes = sizesOf(flat, { width: width ?? all[0]?.width, height: height ?? all[0]?.height })
   return (
     <View {...others} {...label != null && { 'aria-label': label, role: props.role ?? props.accessibilityRole ?? 'img' }} collapsable={false} ref={useMergeRefs(host, forwardedRef)}
       onLayout={isChoice || props.onLayout ? event => {
@@ -93,6 +97,8 @@ const getSize = (uri, done, fail) => {
   size.then(({ width, height }) => done(width, height), fail ?? (() => console.warn(`Failed to get size for image: ${uri}`)))
 }
 export default Object.assign(Image, {
+  // Older packages take these for their own.
+  propTypes: Object.fromEntries(['source', 'defaultSource', 'style', 'resizeMode', 'onLoad', 'onError'].map(name => [name, () => null])),
   getSize,
   getSizeWithHeaders: (uri, headers, done, fail) => getSize(uri, done, fail),
   prefetch: uri => load(uri).then(() => true),
@@ -101,6 +107,7 @@ export default Object.assign(Image, {
   queryCache: async uris => Object.fromEntries(uris.filter(uri => loaded.has(uri)).map(uri => [uri, 'memory'])),
   resolveAssetSource: source => {
     const found = resolve(source)
-    return found && { ...typeof source === 'object' && source, ...found }
+    // What isn't a picture comes back as it is, such as what names a symbol.
+    return found?.uri ? { ...typeof source === 'object' && source, ...found } : typeof source === 'object' ? source : found
   },
 })

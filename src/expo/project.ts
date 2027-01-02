@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { isDemo } from '../demo.ts'
+import { findXcodeprojs } from '../xcode/project.ts'
 
 export interface Manifest { name?: string, main?: string, dependencies?: Record<string, string>, devDependencies?: Record<string, string>, workspaces?: unknown, packageManager?: string }
 
@@ -27,6 +28,10 @@ export interface ExpoProject {
   whole: string
   /** What installs its packages, by its list of versions. Without such a list nothing says which ones. */
   installer?: { lock: string, command: string, args: string[] }
+  /** Whether it is made without Expo. */
+  isBare?: boolean
+  /** Whether its settings are in an Xcode project of its own. So they are without Expo, and where only some of Expo's packages were added. */
+  isXcode?: boolean
   /** Whether its packages are there already. */
   isInstalled: boolean
 }
@@ -34,27 +39,37 @@ export interface ExpoProject {
 /** Whether an app in a folder below is one of the packages of this one. */
 const hasWorkspaces = (folder: string) => existsSync(join(folder, 'pnpm-workspace.yaml')) || readManifest(folder)?.workspaces !== undefined
 
+/** Whether an app has settings for Expo. */
+function hasSettings(root: string): boolean {
+  if (readdirSync(root).some(name => /^app\.config\.\w+$/.test(name))) return true
+  try { return 'expo' in JSON.parse(readFileSync(join(root, 'app.json'), 'utf8')) } catch { return false }
+}
+
 export function readProject(folder: string): ExpoProject {
   const given = resolve(folder)
   // What is around the app is where it really is.
   const root = lstatSync(given).isSymbolicLink() ? realpathSync(given) : given, manifest = readManifest(root)!
+  const isBare = !manifest.dependencies?.expo, hasPackages = (one: string) => existsSync(join(one, 'node_modules', isBare ? 'react-native' : 'expo', 'package.json')), hasList = managers.some(([lock]) => existsSync(join(root, lock)))
   let whole = root
   // What is above a repository has nothing to do with it.
   for (let folder = root; !existsSync(join(folder, '.git')) && folder !== dirname(folder);) {
     folder = dirname(folder)
-    if (hasWorkspaces(folder)) { whole = folder; break }
+    // Some monorepos only have all packages at their top, without saying that there are workspaces.
+    if (hasWorkspaces(folder) || (!hasList && !hasPackages(root) && hasPackages(folder) && readManifest(folder))) { whole = folder; break }
   }
-  const isInstalled = [root, whole].some(one => existsSync(join(one, 'node_modules/expo/package.json')))
+  const isInstalled = [root, whole].some(hasPackages)
   // An app with its own list can be installed by itself.
-  if (!isInstalled && managers.some(([lock]) => existsSync(join(root, lock)))) whole = root
+  if (!isInstalled && hasList) whole = root
   let found = managers.find(([lock]) => existsSync(join(whole, lock)))
   // Yarn 2 and later are other programs, with other options. The `yarn` that is installed is often version 1.
   if (found?.[0] === 'yarn.lock' && /^__metadata:/m.test(readFileSync(join(whole, 'yarn.lock'), 'utf8'))) {
-    const version = /^yarn@([\d.]+)/.exec(readManifest(whole)?.packageManager ?? '')?.[1] ?? '4'
+    // Each of them writes its list in another way, and the list says in which.
+    const settings = join(whole, '.yarnrc.yml'), format = Number(/^__metadata:\s+version: (\d+)/m.exec(readFileSync(join(whole, 'yarn.lock'), 'utf8'))?.[1])
+    const version = /^yarn@([\d.]+)/.exec(readManifest(whole)?.packageManager ?? '')?.[1] ?? (existsSync(settings) ? /^yarnPath:.*\byarn-(\d+\.\d+\.\d+)\.c?js/m.exec(readFileSync(settings, 'utf8'))?.[1] : undefined) ?? (format < 6 ? '2' : format < 8 ? '3' : '4')
     found = ['yarn.lock', 'npx', ['--yes', `@yarnpkg/cli-dist@${version}`, 'install', '--immutable', '--mode=skip-build']]
   }
   return {
-    root, manifest, whole, isInstalled,
+    root, manifest, whole, isBare, isInstalled, isXcode: isBare || (!hasSettings(root) && existsSync(join(root, 'ios')) && findXcodeprojs(join(root, 'ios')).length > 0),
     ...found ? { installer: { lock: found[0], command: found[1], args: found[2] } } : {},
   }
 }

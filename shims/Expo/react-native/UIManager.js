@@ -26,8 +26,9 @@ export default {
     const at = node.getBoundingClientRect(), from = relativeTo.getBoundingClientRect()
     onSuccess(at.left - from.left + (relativeTo.scrollLeft ?? 0), at.top - from.top + (relativeTo.scrollTop ?? 0), ...sizeOf(node, at))
   },
-  getViewManagerConfig: () => undefined,
-  hasViewManagerConfig: () => false,
+  // Later, because those take this along.
+  getViewManagerConfig: name => require('./NativeModules').configOf(name),
+  hasViewManagerConfig: name => require('./NativeModules').configOf(name) !== null,
   getConstants: () => ({}),
   dispatchViewManagerCommand(node, command, values = []) { node?.[command]?.(...values) },
   setLayoutAnimationEnabledExperimental() {},

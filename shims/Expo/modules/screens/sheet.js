@@ -12,7 +12,7 @@ const windows = []
 const largest = { none: -1, all: -1, medium: 0, large: 99, last: 99 }
 
 export function present(screen, stack, isAnimated) {
-  const { window: around, element: card, dim } = screen, { stackPresentation: kind, stackAnimation: animation = 'default' } = screen.props
+  const { window: around, element: card, dim } = screen, { stackPresentation: kind, stackAnimation: animation = 'default' } = screen.props, isStill = () => screen.props.stackAnimation === 'none'
   const isContained = /^contained/.test(kind), isCard = /^(?:modal|pageSheet|formSheet)$/.test(kind), isForm = kind === 'formSheet'
   const root = document.querySelector('#root'), under = isContained ? undefined : windows.findLast(one => one.isSolid) ?? { card: root, isRoot: true }
   const isClear = /transparent/i.test(kind), fades = animation === 'fade' || animation === 'fade_from_bottom'
@@ -38,7 +38,8 @@ export function present(screen, stack, isAnimated) {
   const tall = () => (inner ? inner.offsetTop + Math.max(0, ...[...inner.children].map(one => one.offsetTop + one.offsetHeight)) : screen.content.scrollHeight)
   const sizes = () => {
     const room = insetsOf(around), all = around.offsetHeight, whole = isSheet ? all - room.top - (glass ? 1 : 10) : all
-    const detents = isForm && isSheet ? detentsOf(screen.props.sheetAllowedDetents, whole, room.bottom, tall() + (glass ? 0 : room.bottom)) : [whole]
+    // A package of its own can say itself where its sheet stops.
+    const detents = isForm && isSheet ? screen.stops?.(whole, room.bottom) ?? detentsOf(screen.props.sheetAllowedDetents, whole, room.bottom, tall() + (glass ? 0 : room.bottom)) : [whole]
     return { all, whole, room, detents }
   }
   const undimmed = () => {
@@ -49,6 +50,7 @@ export function present(screen, stack, isAnimated) {
   const draw = now => {
     height = now
     const { all, whole, room, detents } = sizes(), least = detents[0], part = least && Math.min(1, now / least)
+    screen.moved?.(now, all, detents)
     if (!isSheet) {
       card.style.transform = fades ? '' : `translateY(${(1 - part) * all}px)`
       card.style.opacity = fades ? part : ''
@@ -118,7 +120,7 @@ export function present(screen, stack, isAnimated) {
 
   let first, grown
   const stops = isCard ? [onDrag(around, {
-    start: (_, target) => { first = height; return isSheet && card.contains(target) && !isOver },
+    start: (_, target) => { first = height; return isSheet && card.contains(target) && !isOver && !screen.isFixed },
     decide: ({ x, y }, target) => {
       if (Math.abs(x) > Math.abs(y)) return false
       const scroller = scrollerOf(target, card), { detents } = sizes()
@@ -127,13 +129,15 @@ export function present(screen, stack, isAnimated) {
       if (scroller.scrollTop > 0) return false
       return y > 0 || (height < detents.at(-1) - 1 && screen.props.sheetExpandsWhenScrolledToEdge !== false)
     },
-    begin: () => { isHeld = true; running?.(false); grown = height; first = height },
+    begin: () => { isHeld = true; running?.(false); grown = height; first = height; screen.held?.('Begin') },
     move: ({ y }) => {
       const { detents } = sizes(), to = first - y, most = detents.at(-1)
       draw(to > most ? most + rubber(to - most, 400, 0.15) : to < detents[0] && !isFree() ? detents[0] + rubber(to - detents[0], 400, 0.3) : Math.max(0, to))
+      screen.held?.('Change')
     },
     end: ({ speedY }) => {
       isHeld = false
+      screen.held?.('End')
       const { detents } = sizes(), to = settle(height, speedY, detents, isFree())
       if (to === 0) return swipedAway(-speedY)
       if (height < detents[0] && !isFree() && grown - height > 30) {
@@ -158,6 +162,7 @@ export function present(screen, stack, isAnimated) {
   const watch = new ResizeObserver(fit)
   watch.observe(around)
   if (isForm && screen.props.sheetAllowedDetents === 'fitToContents') for (const one of (inner ?? screen.content).children) watch.observe(one)
+  for (const one of screen.parts ?? []) watch.observe(one)
 
   shape()
   const self = { card, isSolid: !isClear && !(isForm && isSheet) }
@@ -173,10 +178,11 @@ export function present(screen, stack, isAnimated) {
   else there()
 
   return {
+    fit,
     select: to => { const { detents } = sizes(), at = to === 'last' ? detents.length - 1 : to; if (!isOver && at in detents) go(detents[at], 0, () => rest(at)) },
     dismiss: (isAnimated, done) => {
       if (isOver) return done()
-      if (!isAnimated || animation === 'none') { running?.(false); height = 0 }
+      if (!isAnimated || isStill()) { running?.(false); height = 0 }
       leave(done)
     },
     clean: () => {

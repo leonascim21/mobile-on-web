@@ -2,9 +2,12 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } f
 import { StyleSheet, View } from 'react-native'
 import lottie from 'lottie-web/build/player/lottie_light'
 import { change, read } from './lottie-file'
-import { addressOf, toLoad } from './media'
+import { addressOf as placeOf, toLoad } from './media'
+import { inBundle } from '../react-native/inside/pictures'
 
 const files = new Map()
+/** A name without anything else is that of a file Xcode puts in the app, with or without its ending. */
+const addressOf = source => (typeof source === 'string' && inBundle(`${source.replace(/\.json$/, '')}.json`)) || placeOf(source)
 /** The animation a source stands for. One that was there before is there at once. */
 function find(source) {
   if (source?.layers) return source

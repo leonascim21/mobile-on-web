@@ -8,13 +8,13 @@ let leaveNow
 /** Closes what is open, as the app does it. */
 export const closeBrowser = () => leaveNow?.('dismiss')
 
-function Page({ url, isSignIn, onLeave }) {
+function Page({ url, isSignIn, what, onLeave }) {
   const [shown, set] = useState()
   const place = frame => { if (frame && shown === undefined) { frame.src = url; set(!/^data:/.test(frame.getAttribute('src') ?? 'data:')) } }
   return shown === false ? (
     <div style={{ flex: 1, display: 'grid', placeContent: 'center', justifyItems: 'center', gap: 10, padding: 32, textAlign: 'center' }}>
       <span style={{ color: 'var(--third)' }}><Glyph name={isSignIn ? 'lock' : 'compass'} size={56} weight={1.3} /></span>
-      <b style={{ fontSize: 20, lineHeight: '25px', fontWeight: 600, marginTop: 8 }}>{isSignIn ? 'Signing in isn’t part of this demo' : new URL(url).host}</b>
+      <b style={{ fontSize: 20, lineHeight: '25px', fontWeight: 600, marginTop: 8 }}>{isSignIn ? `${what} isn’t part of this demo` : new URL(url).host}</b>
       <span className="second" style={{ maxWidth: 270 }}>{isSignIn ? `The app would continue at ${new URL(url).host}.` : 'This demo has no internet connection.'}</span>
       {isSignIn ? <button className="main" onClick={onLeave} style={{ marginTop: 12, width: 220 }}>Back to the App</button>
         : <a href={url} target="_blank" rel="noopener noreferrer" className="main" style={{ marginTop: 12, width: 220, lineHeight: '50px', textDecoration: 'none' }}>Open in a New Tab</a>}
@@ -22,7 +22,7 @@ function Page({ url, isSignIn, onLeave }) {
   ) : <iframe ref={place} title={url} sandbox="allow-scripts allow-forms allow-same-origin" style={{ flex: 1, border: 0, width: '100%', background: '#fff' }} />
 }
 
-function Safari({ leave, url, isSignIn, dismissButtonStyle = 'done', controlsColor }) {
+function Safari({ leave, url, isSignIn, what = 'Signing in', dismissButtonStyle = 'done', controlsColor }) {
   useEffect(() => { leaveNow = leave; return () => { leaveNow = undefined } })
   const words = { done: 'Done', close: 'Close', cancel: 'Cancel' }[dismissButtonStyle], host = new URL(url).host.replace(/^www\./, ''), done = <button onClick={() => leave('cancel')} aria-label={isSignIn ? 'Cancel' : words}>{glass ? <Glyph name="close" /> : isSignIn ? 'Cancel' : words}</button>
   const tools = ['back', 'forward', 'share', 'compass'], tint = controlsColor === undefined ? undefined : { '--blue': typeof controlsColor === 'string' ? controlsColor : `rgb(${[16, 8, 0].map(by => (controlsColor >> by) & 255)})` }
@@ -30,7 +30,7 @@ function Safari({ leave, url, isSignIn, dismissButtonStyle = 'done', controlsCol
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, paddingTop: isSignIn ? 0 : top, ...tint }}>
       <div className="bar" style={{ borderBottom: glass ? 0 : '.5px solid var(--line)', height: glass ? 60 : 48 }}>{done}<b>{address}</b><button aria-label="Reload"><Glyph name="reload" size={20} /></button></div>
-      <Page url={url} isSignIn={isSignIn} onLeave={() => leave('cancel')} />
+      <Page url={url} isSignIn={isSignIn} what={what} onLeave={() => leave('cancel')} />
       {!isSignIn && (
         <div style={{ flex: 'none', display: 'flex', justifyContent: 'center', padding: `8px 20px calc(${bottom} + 6px)`, borderTop: glass ? 0 : '.5px solid var(--line)' }}>
           <div className={glass ? 'round' : undefined} style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center', height: 48, padding: '0 24px', color: 'var(--blue)', borderRadius: 24 }}>

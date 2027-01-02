@@ -24,5 +24,7 @@ StatusBar.setHidden = hidden => { fixed.hidden = hidden; draw() }
 StatusBar.pushStackEntry = (current = {}) => { const entry = { current }; mounted.push(entry); draw(); return entry }
 StatusBar.popStackEntry = entry => { if (mounted.includes(entry)) mounted.splice(mounted.indexOf(entry), 1); draw() }
 StatusBar.replaceStackEntry = (entry, current) => { entry.current = current; draw(); return entry }
+// Where the bar is when it stands on its side, which no iPhone has.
+StatusBar.getVerticalBarEdgeIOS = () => null
 StatusBar.setBackgroundColor = StatusBar.setNetworkActivityIndicatorVisible = StatusBar.setTranslucent = () => {}
 export default StatusBar

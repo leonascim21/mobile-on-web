@@ -1,6 +1,5 @@
 // The notifications of the app: what is to come, what was there, and the banner that shows one.
 import { useEffect, useRef, useState } from 'react'
-import { version } from 'expo-notifications/package.json'
 import { glass } from '../../made-for'
 import { CodedError, kept, native } from '../base'
 import { lend } from './disk'
@@ -8,6 +7,10 @@ import { isRegistered, run } from './tasks'
 import { Icon, name as appName } from './app'
 import { show, top, useSlide } from './ui'
 import { next, parts, repeats } from './when'
+
+// Other packages show notifications too, in an app that may not have Expo's.
+let version = '999.0.0'
+try { version = require('expo-notifications/package.json').version } catch { /* It isn't there. */ }
 
 export const emitter = native('ExpoNotificationsEmitter', {
   getLastNotificationResponse: () => last, getLastNotificationResponseAsync: async () => last,
@@ -24,6 +27,8 @@ const save = () => kept.set('notifications', [...planned])
 export const presented = []
 export const categories = new Map()
 export const background = new Set()
+/** How other packages show their own while the app is open: each gives `{ shouldShowBanner, … }`, or nothing for one that isn't its own. */
+export const deciders = new Set()
 
 // Seconds at first, and milliseconds since 58.1.11.
 const [major, minor, patch] = version.split(/\D/).map(Number), older = major < 58 || (major === 58 && minor * 100 + patch < 111)
@@ -44,9 +49,12 @@ export async function present(identifier, content, trigger) {
   const notification = { request: request(identifier, content, trigger), date: older ? Date.now() / 1000 : Date.now() }
   emitter.emit('onDidReceiveNotification', notification)
   for (const task of background) if (isRegistered(task)) run(task, { notification, data: notification.request.content.data, aps: {} })
-  let behaviour = { shouldShowBanner: true, shouldShowList: true }
+  let behaviour
+  for (const decide of deciders) behaviour ??= await decide(notification)
+  const isDecided = !!behaviour
   // An app that doesn't say gets to see it all the same: on a phone one would leave the app, and that isn't possible here.
-  if (handler.listenerCount('onHandleNotification')) {
+  behaviour ??= { shouldShowBanner: true, shouldShowList: true }
+  if (!isDecided && handler.listenerCount('onHandleNotification')) {
     behaviour = await new Promise(done => {
       asked.set(identifier, done)
       handler.emit('onHandleNotification', { id: identifier, notification })
@@ -103,6 +111,8 @@ export function schedule(identifier, content, trigger) {
   return identifier
 }
 export const allPlanned = () => [...planned].map(([identifier, { content, trigger }]) => request(identifier, content, trigger))
+/** When one comes next, or the next time. */
+export const dueOf = identifier => { const one = planned.get(identifier); return one ? next(one.trigger, one.since, Date.now()) : null }
 export function cancel(identifier) { clearTimeout(timers.get(identifier)); timers.delete(identifier); planned.delete(identifier); save() }
 export const cancelAll = () => { for (const identifier of [...planned.keys()]) cancel(identifier) }
 

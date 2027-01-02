@@ -11,6 +11,7 @@ const types: Record<string, string> = {
 
 /** Serves a folder on this computer only. */
 export async function serve(folder: string, port = 0): Promise<{ url: string, server: Server }> {
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--port should be a number from 1 to 65535, such as --port 8081')
   const root = resolve(folder)
   const server = createServer((request, response) => {
     let path: string

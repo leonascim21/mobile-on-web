@@ -1,11 +1,8 @@
 import { Shared, CodedError, native } from './base'
-import { Database, invert, isOpen, keepAll, Session, useStore } from './sqlite/database'
+import { Database, folderOf, invert, isOpen, keepAll, Session } from './sqlite/phone'
 import { disk, documents, load, pathOf } from './system/disk'
 
-useStore({ read: path => (disk.isFile(path) ? disk.read(path) : undefined), has: path => disk.isFile(path), write: (path, bytes) => { if (disk.isFolder(folderOf(path))) disk.write(path, bytes) }, later: work => setTimeout(work, 100) })
-addEventListener('pagehide', keepAll, true)
-
-const folder = `${pathOf(documents)}/SQLite`, folderOf = path => path.slice(0, path.lastIndexOf('/'))
+const folder = `${pathOf(documents)}/SQLite`
 // Older versions only give a name.
 const place = name => (name === ':memory:' ? name : pathOf(/^(?:\/|file:)/.test(name) ? name : `${folder}/${name}`))
 const ready = path => { if (path !== ':memory:') disk.makeFolder(folderOf(path), { all: true }) }

@@ -106,15 +106,15 @@ test('puts settings together as Xcode does, .xcconfig files included', () => {
     TD = {isa = XCBuildConfiguration; name = Debug; baseConfigurationReference = C; buildSettings = {"FLAGS[sdk=iphone*]" = "$(inherited) LAST"; FLAGS = ("$(inherited)", TARGET); }; };
   }; rootObject = P; }`)
   expect({ ...readAppTargets(join(folder, 'App.xcodeproj'))[0]!.settings }).toEqual({
-    FLAGS: 'DEBUG FILE PHONE TARGET LAST', NAME: 'My App', VERSION: '2', SDKROOT: 'iphoneos', PROJECT_NAME: 'App', DEVELOPMENT_LANGUAGE: 'en',
+    FLAGS: 'DEBUG FILE PHONE TARGET LAST', NAME: 'My App', VERSION: '2', SDKROOT: 'iphoneos', PROJECT_NAME: 'App', DEVELOPMENT_LANGUAGE: 'en', CONFIGURATION: 'Debug',
   })
 })
 
 test('explains projects it can’t use', () => {
-  expect(() => inspect(folder)).toThrow('No Xcode project or Expo app found')
+  expect(() => inspect(folder)).toThrow('No Xcode project, Expo app or React Native app found')
   expect(() => inspect(fixture, 'Nope')).toThrow('No app target named Nope. There is: Todo')
   writeFileSync(join(folder, 'package.json'), '{ "dependencies": { "react-native": "1" } }')
-  expect(() => kindOf(folder)).toThrow('without Expo')
+  expect(kindOf(folder)).toBe('react-native')
 })
 
 test('the built command works from another folder and leaves the project alone', () => {

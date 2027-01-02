@@ -67,4 +67,8 @@ ${glass ? '' : '.rns-toolbar{padding:0 8px;gap:0;position:relative}'}
 .rns-slot{display:flex;flex:1;min-width:0}
 .rns-slot:empty{display:none}
 .rns-toolbar.tabbed{padding:0 21px 0 77px}
+@keyframes rns-out{to{transform:translateY(-100%)}}
+@keyframes rns-in{from{transform:translateY(-100%)}}
+.rns-out{animation:rns-out .3s ease-out both}
+.rns-in{animation:rns-in .3s ease-out}
 `)

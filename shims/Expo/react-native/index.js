@@ -28,10 +28,12 @@ const own = {
   get Modal() { return require('./Modal').default },
   get NativeAppEventEmitter() { return web.DeviceEventEmitter },
   get NativeComponentRegistry() { return require('./NativeComponentRegistry').default },
+  get NativeEventEmitter() { return require('./NativeEventEmitter').default },
   get NativeModules() { return require('./NativeModules').default },
   get PlatformColor() { return require('./PlatformColor').default },
   get Pressable() { return require('./Pressable').default },
   get processColor() { return require('./processColor').default },
+  get PushNotificationIOS() { return require('./PushNotificationIOS').default },
   get RefreshControl() { return require('./RefreshControl').default },
   get requireNativeComponent() { return require('./requireNativeComponent').default },
   get SafeAreaView() { return require('./SafeAreaView').default },
@@ -55,9 +57,12 @@ const own = {
   get Vibration() { return require('./Vibration').default },
   get View() { return require('./View').default },
 }
-const rest = ['DeviceInfo', 'DevMenu', 'DevSettings', 'DrawerLayoutAndroid', 'EventEmitter', 'experimental_LayoutConformance', 'PermissionsAndroid', 'ProgressBarAndroid', 'ReactNativeVersion', 'registerCallableModule', 'RootTagContext',
-  'Systrace', 'ToastAndroid', 'unstable_NativeText', 'unstable_NativeView', 'useAnimatedColor', 'useAnimatedValueXY', 'usePressability', 'UTFSequence', 'VirtualizedSectionList']
+const rest = ['ColorPropType', 'DeviceInfo', 'DevMenu', 'DevSettings', 'DrawerLayoutAndroid', 'EdgeInsetsPropType', 'EventEmitter', 'experimental_LayoutConformance', 'NativeDialogManagerAndroid', 'Networking', 'PermissionsAndroid', 'PointPropType', 'ProgressBarAndroid', 'ReactNativeVersion', 'registerCallableModule', 'RootTagContext',
+  'Systrace', 'ToastAndroid', 'unstable_batchedUpdates', 'unstable_enableLogBox', 'unstable_NativeText', 'unstable_NativeView', 'unstable_TextAncestorContext', 'useAnimatedColor', 'useAnimatedValueXY', 'useAppState', 'usePressability',
+  'useVerticalBarEdgeIOS', 'UTFSequence', 'ViewPropTypes', 'VirtualizedSectionList']
+const virtual = ['unstable_createVirtualCollectionView', 'unstable_DEFAULT_INITIAL_NUM_TO_RENDER', 'unstable_VirtualArray', 'unstable_VirtualColumn', 'unstable_VirtualColumnGenerator', 'unstable_VirtualRow', 'unstable_VirtualView', 'VirtualViewMode']
 for (const name of rest) Object.defineProperty(own, name, { enumerable: true, get: () => require('./inside/rest')[name] })
+for (const name of virtual) Object.defineProperty(own, name, { enumerable: true, get: () => require('./inside/virtual')[name] })
 const web = require('react-native-web')
 // Older code imports it as a whole.
 Object.defineProperties(exports, { __esModule: { value: true }, default: { value: exports } })

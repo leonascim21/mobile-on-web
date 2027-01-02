@@ -31,14 +31,14 @@ const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter(
 const isFont = (file: string) => /\.(?:ttf|otf)$/i.test(file)
 const within = (folder: string) => (existsSync(folder) ? readdirSync(folder).map(name => join(folder, name)) : [])
 
-/** The fonts that are part of the app on an iPhone, without any code that loads them: `own` are the app's, `icons` those of packages. */
-export function embeddedFonts(root: string, modules: string[], manifest: Manifest, exp: AppConfig, plugins: unknown[]): { own: Font[], icons: Font[] } {
+/** The fonts that are part of the app on an iPhone, without any code that loads them: `own` are the app's, `icons` those of packages. `more` are files or folders that other settings name. */
+export function embeddedFonts(root: string, modules: string[], manifest: Manifest, exp: AppConfig, plugins: unknown[], more: string[] = []): { own: Font[], icons: Font[] } {
   const find = (place: string) => {
     if (existsSync(resolve(root, place))) return resolve(root, place)
     try { return createRequire(join(root, 'package.json')).resolve(place) } catch { return modules.map(folder => join(folder, place.replace(/^(?:\.\/)?node_modules\//, ''))).find(existsSync) }
   }
   const [, given] = plugins.find(one => Array.isArray(one) && one[0] === 'expo-font') as [string, { fonts?: unknown, ios?: { fonts?: unknown } } | undefined] ?? []
-  const own = [...list(given?.fonts), ...list(given?.ios?.fonts)].map(find).filter(file => file !== undefined).flatMap(file => (statSync(file).isDirectory() ? within(file) : [file]))
+  const own = [...list(given?.fonts), ...list(given?.ios?.fonts), ...more].map(find).filter(file => file !== undefined).flatMap(file => (statSync(file).isDirectory() ? within(file) : [file]))
 
   // An app with a native project of its own names them there, and has them anywhere.
   const named = new Set([...list((exp.ios?.infoPlist as Record<string, unknown> | undefined)?.UIAppFonts), ...within(join(root, 'ios')).map(folder => join(folder, 'Info.plist')).filter(existsSync)

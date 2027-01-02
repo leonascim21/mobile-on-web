@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Linking, View, useColorScheme } from 'react-native'
 import { Alert, useClose } from '../kit/popup'
+import { placeInApp } from '../react-native/inside/pictures'
 import { isListed, missingPage, pageWith, viewportOf, widthFor } from './web-page'
 
 /** The web views that have a page, for the scripts in those. */
@@ -17,10 +18,15 @@ function placeOf(url) {
   frame.src = url
   return frame.src.startsWith('data:') ? undefined : new URL(frame.src).origin === window.location.origin ? 'own' : 'live'
 }
+const folder = 'file:///var/containers/Bundle/Application/App.app/'
+/** iOS looks in the app for what has no `https:` or the like. Nothing if it isn't there. */
+const inApp = name => (name != null && !/^[a-z][\w+.-]*:/i.test(name) && placeInApp(name) ? (name.startsWith('/') ? `file://${name}` : folder + name.replace(/^(?:\.\/)+/, '')) : undefined)
+/** What the app knows a page by that a link in another one of its own leads to. */
+const onPhone = url => { const root = placeInApp(''), start = root && new URL(root, document.baseURI).href; return start && url.startsWith(start) ? folder + url.slice(start.length) : url }
 /** A page's text for anything that has an address. */
 async function read({ url, method, headers, body }) {
   const answer = await fetch(url, { method, body, headers: Array.isArray(headers) ? Object.fromEntries(headers.map(one => [one.name, one.value])) : headers }), type = answer.headers.get('content-type') ?? ''
-  if (/html|xml(?!.*svg)/.test(type) || (!type && !/\.(?:pdf|png|jpe?g)$/i.test(url))) return { html: await answer.text(), status: answer.status }
+  if (/html|xml(?!.*svg)/.test(type) || (!type && !/\.(?:pdf|png|jpe?g)$/i.test(url))) return { html: (window.__withFiles ?? String)(await answer.text(), url), status: answer.status }
   if (/^text|json/.test(type)) return { html: `<meta name="viewport" content="width=device-width"><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${(await answer.text()).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`, status: answer.status }
   const file = URL.createObjectURL(await answer.blob())
   return { html: `<meta name="viewport" content="width=device-width"><style>body{margin:0;height:100vh;display:grid;place-items:center}</style>${/^image/.test(type) ? `<img src="${file}" style="max-width:100%">` : `<iframe src="${file}" style="border:0;width:100%;height:100%"></iframe>`}`, status: answer.status }
@@ -63,7 +69,8 @@ const WebView = forwardRef(function WebView(props, ref) {
       url: view.url, object: view.object, agent: latest.current.userAgent ?? `${agent}${latest.current.applicationNameForUserAgent ? ` ${latest.current.applicationNameForUserAgent}` : ''}`,
       post: data => setTimeout(() => tell('onMessage', { data })),
       alert: text => setTimeout(() => setMessage(text)),
-      follow: (url, kind, { isNew, isFile, ...request } = {}) => {
+      follow: (address, kind, { isNew, isFile, ...request } = {}) => {
+        const url = onPhone(address)
         if (isFile && latest.current.onFileDownload) latest.current.onFileDownload({ nativeEvent: { downloadUrl: url } })
         else if (isNew && latest.current.onOpenWindow) tell('onOpenWindow', { targetUrl: url })
         else go({ url, ...request }, kind)
@@ -96,10 +103,13 @@ const WebView = forwardRef(function WebView(props, ref) {
     tell('onLoadStart', { navigationType: kind })
     latest.current.onNavigationStateChange?.(about({ navigationType: kind }))
     tell('onLoadProgress', { progress: 0.1 })
-    const place = entry.html === undefined ? placeOf(entry.url) : 'own'
+    // What a page of the app itself names is next to it, in the demo as well.
+    const inside = placeInApp(entry.url), from = inside ? new URL(inside, document.baseURI).href : entry.url, place = entry.html === undefined ? placeOf(entry.url) : 'own'
     let html = entry.html ?? missingPage(entry.url.replace(/^https?:\/\/(?:www\.)?|[?#].*$|\/$/g, ''), globe), status = 200
-    if (place === 'own' && entry.html === undefined) try { ({ html, status } = await read(entry)) } catch (error) { console.warn(`[demo] ${entry.url} can’t be shown: ${error.message}`) }
+    if (place === 'own' && entry.html === undefined) try { ({ html, status } = await read({ ...entry, url: from })) } catch (error) { console.warn(`[demo] ${entry.url} can’t be shown: ${error.message}`) }
     if (view.turn !== turn || !host.current) return
+    // Pictures that the app's code has an address for aren't.
+    if (inside && entry.html !== undefined) html = html.replace(/(?<![\w./-])app\/assets\//g, new URL('app/assets/', document.baseURI).href)
     if (status >= 400) tell('onHttpError', { statusCode: status, description: '' })
     // A new one each time, or the browser's own way back would go through its pages.
     const frame = view.frame = document.createElement('iframe'), { injectedJavaScriptBeforeContentLoaded: before, injectedJavaScriptObject, javaScriptEnabled, scrollEnabled = true } = latest.current
@@ -112,7 +122,7 @@ const WebView = forwardRef(function WebView(props, ref) {
     if (place === 'live') { view.isLive = true; frame.onload = finish; frame.src = entry.url }
     else {
       if (javaScriptEnabled === false) { frame.sandbox = 'allow-same-origin'; frame.onload = finish }
-      frame.srcdoc = pageWith({ html, base: /^https?:/.test(entry.url) ? entry.url : document.baseURI, id: view.id, before, isStill: !scrollEnabled })
+      frame.srcdoc = pageWith({ html, base: /^https?:/.test(from) ? from : document.baseURI, id: view.id, before, isStill: !scrollEnabled })
     }
     host.current.replaceChildren(frame)
     size()
@@ -129,8 +139,8 @@ const WebView = forwardRef(function WebView(props, ref) {
 
   const resolved = typeof source === 'number' ? Image.resolveAssetSource?.(source) ?? {} : typeof source === 'string' ? { uri: source } : source ?? {}, { html, baseUrl, uri, method, headers, body } = resolved
   useEffect(() => {
-    if (html !== undefined) go({ url: baseUrl || 'about:blank', html: html ?? '' })
-    else if (uri) go({ url: /^[a-z][\w+.-]*:/i.test(uri) ? uri : new URL(uri, document.baseURI).href, method, headers, body, isOwn: typeof source !== 'object' || !/^[a-z][\w+.-]*:/i.test(uri) })
+    if (html !== undefined) go({ url: inApp(baseUrl) ?? (baseUrl || 'about:blank'), html: html ?? '' })
+    else if (uri) go({ url: /^[a-z][\w+.-]*:/i.test(uri) ? uri : inApp(uri) ?? new URL(uri, document.baseURI).href, method, headers, body, isOwn: typeof source !== 'object' || !/^[a-z][\w+.-]*:/i.test(uri) })
     else setState('')
   }, [html, baseUrl, uri, method, JSON.stringify(headers), body])
   useLayoutEffect(() => {

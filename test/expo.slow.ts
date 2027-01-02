@@ -1,4 +1,4 @@
-// Real builds of Expo apps. They need Chrome (or CHROME_PATH) and the npm registry: npm run test:build
+// Real builds of Expo and React Native apps. They need Chrome (or CHROME_PATH) and the npm registry: npm run test:build
 import { execFileSync, spawn } from 'node:child_process'
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -44,6 +44,22 @@ test('says where an Expo app uses something that isn’t there, and leaves the l
   const before = hashes(join(folder, 'Parks-web'))
   await expect(build(app, { fast: true })).rejects.toThrow(/\.\/not-there[^]*src\/greeting\.ts/)
   expect(hashes(join(folder, 'Parks-web'))).toBe(before)
+}, 600_000)
+
+test('builds a React Native app without Expo', async () => {
+  const bare = join(folder, 'Trails')
+  cpSync(new URL('../fixtures/Trails', import.meta.url).pathname, bare, { recursive: true })
+  const before = hashes(bare), { out, check } = await build(bare)
+  expect(check).toEqual({ state: 'ready', errors: [], warnings: [] })
+  const line = 'ios, React Native 0.89, hello from Metro, steps: null', { url, server } = await serve(join(out, 'site'), 0)
+  expect(await printed(`${url}app.html`, line)).toContain(line)
+  server.close()
+  const demo = hashes(join(out, 'site')), report = readFileSync(join(out, 'REPORT.md'), 'utf8')
+  expect(report).toContain('# City Trails on the web')
+  expect(report).toContain('`NativeModules.StepCounter` is the app’s own native code (`ios/Trails/StepCounter.m:8`), which isn’t in the demo.')
+  await build(bare)
+  expect(hashes(join(out, 'site'))).toBe(demo)
+  expect(hashes(bare)).toBe(before)
 }, 600_000)
 
 /** Opens a page until a line is in its console, and gives what the app printed there. */

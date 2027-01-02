@@ -41,12 +41,15 @@ const Pager = forwardRef(function Pager({ children, style, testID, initialPage =
     return { draw, state, select, stop, go }
   })()
 
-  useImperativeHandle(ref, () => ({
+  const told = {
     setPage: page => moves.current.go(Math.max(0, Math.min(latest.current.count - 1, page))),
     setPageWithoutAnimation: page => { moves.current.stop(); moves.current.draw(page); moves.current.select(page); moves.current.state('idle') },
     setScrollEnabledImperatively: enabled => { now.current.enabled = enabled },
     measure: done => { const { x, y, width, height } = box.current.getBoundingClientRect(); done(0, 0, width, height, x, y) },
-  }), [])
+  }
+  useImperativeHandle(ref, () => ({ ...told, told }), [])
+  // Before it had this name, the package told its element where to go.
+  useLayoutEffect(() => { Object.assign(box.current, told) }, [])
 
   useLayoutEffect(() => {
     const { draw, go, state, stop } = moves.current, node = box.current

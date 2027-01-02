@@ -1,0 +1,22 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	objectVersion = 77;
+	objects = {
+		D00000000000000000000001 /* Project object */ = {isa = PBXProject; buildConfigurationList = D00000000000000000000010; developmentRegion = en; knownRegions = (en, Base); mainGroup = D00000000000000000000002; targets = (D00000000000000000000003 /* Trails */); };
+		D00000000000000000000002 = {isa = PBXGroup; children = (D00000000000000000000005); sourceTree = "<group>"; };
+		D00000000000000000000003 /* Trails */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D00000000000000000000010;
+			buildPhases = ();
+			fileSystemSynchronizedGroups = (D00000000000000000000005 /* Trails */);
+			name = Trails;
+			productType = "com.apple.product-type.application";
+		};
+		D00000000000000000000005 /* Trails */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Trails; sourceTree = "<group>"; };
+		D00000000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (D00000000000000000000011, D00000000000000000000012); };
+		D00000000000000000000011 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {INFOPLIST_FILE = Trails/Info.plist; KIND = Trials; MARKETING_VERSION = 3.1; PRODUCT_BUNDLE_IDENTIFIER = com.example.trails.debug; SDKROOT = iphoneos; }; name = Debug; };
+		D00000000000000000000012 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {INFOPLIST_FILE = Trails/Info.plist; KIND = Trails; MARKETING_VERSION = 3.1; PRODUCT_BUNDLE_IDENTIFIER = com.example.trails; SDKROOT = iphoneos; }; name = Release; };
+	};
+	rootObject = D00000000000000000000001 /* Project object */;
+}

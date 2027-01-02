@@ -3,6 +3,7 @@ import WebInput from 'real:react-native-web/dist/exports/TextInput'
 import StyleSheet from 'real:react-native-web/dist/exports/StyleSheet'
 import useMergeRefs from 'react-native-web/dist/modules/useMergeRefs'
 import { useAccessory } from './InputAccessoryView'
+import { change } from './inside/change'
 import { check, isField } from './Keyboard'
 import { inputModes } from './keyboards'
 import { color, css, font, isQuiet } from './system'
@@ -106,7 +107,7 @@ const TextInput = forwardRef((props, ref) => {
 
   const attach = useCallback(node => {
     if (!node || node.getNativeRef) return
-    const { setNativeProps } = node, focus = node.focus.bind(node)
+    const focus = node.focus.bind(node)
     Object.assign(node, {
       // A browser scrolls everything around a field until it can be seen, even screens that are just coming in.
       focus: () => focus({ preventScroll: true }),
@@ -116,7 +117,7 @@ const TextInput = forwardRef((props, ref) => {
       setNativeProps({ text, selection, ...others } = {}) {
         if (typeof text === 'string') { node.value = text; draw() }
         if (selection) node.setSelectionRange(selection.start, selection.end ?? selection.start)
-        if (Object.keys(others).length) setNativeProps?.call(node, others)
+        change(node, others)
       },
     })
   }, [])
@@ -171,6 +172,7 @@ const TextInput = forwardRef((props, ref) => {
     }} />
 })
 TextInput.displayName = 'TextInput'
+TextInput.propTypes = { style: () => null }
 const { State } = WebInput
 TextInput.State = { ...State, currentlyFocusedField: () => State.currentlyFocusedField(), currentlyFocusedInput: () => State.currentlyFocusedField(), focusTextInput: node => node?.focus(), blurTextInput: node => node?.blur() }
 export default TextInput

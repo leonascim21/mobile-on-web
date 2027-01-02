@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import usePressEvents from 'react-native-web/dist/modules/usePressEvents'
+import { keepPage } from './inside/links'
 
 const edges = (given, otherwise) => typeof given === 'number' ? { top: given, left: given, bottom: given, right: given } : { ...otherwise, ...given }
 const isNear = (rect, { pageX: x, pageY: y }, by) => x >= rect.left - by.left && x <= rect.right + by.right && y >= rect.top - by.top && y <= rect.bottom + by.bottom
@@ -15,6 +16,8 @@ const whole = event => event.nativeEvent ? event : { nativeEvent: event, target:
 export function usePress(hostRef, { disabled, delayLongPress, delayPressIn, delayPressOut, hitSlop, pressRetentionOffset, rejectResponderTermination, onPress, onPressIn, onPressOut, onPressMove, onLongPress, onActive, shortest = 0 }) {
   const state = useRef({}).current
   Object.assign(state, { onPress, onPressIn, onPressOut, onActive })
+  // What is pressed can be a component of a package, which isn't the element itself.
+  const boxOf = event => (hostRef.current?.getBoundingClientRect ? hostRef.current : event.currentTarget)?.getBoundingClientRect?.()
   const release = event => {
     clearTimeout(state.timer)
     if (!state.active) return
@@ -40,20 +43,22 @@ export function usePress(hostRef, { disabled, delayLongPress, delayPressIn, dela
   const events = usePressEvents(hostRef, {
     cancelable: !rejectResponderTermination, disabled, delayLongPress: Math.max(10, delayLongPress ?? 500 - (delayPressIn ?? 0)), delayPressStart: delayPressIn ?? 0, onLongPress,
     onPress: onPress && (given => {
-      const event = whole(given), { nativeEvent } = event
-      if (nativeEvent.clientX !== undefined && nativeEvent.locationX === undefined && hostRef.current) {
-        const { left, top } = hostRef.current.getBoundingClientRect()
+      const event = whole(given), { nativeEvent } = event, box = boxOf(event)
+      if (nativeEvent.clientX !== undefined && nativeEvent.locationX === undefined && box) {
+        const { left, top } = box
         Object.assign(nativeEvent, { locationX: nativeEvent.clientX - left, locationY: nativeEvent.clientY - top, timestamp: nativeEvent.timeStamp })
       }
       state.onPress?.(event)
+      // The click of a press ends here, and the page never hears of it.
+      if (nativeEvent.type === 'click') keepPage(nativeEvent)
     }),
     onPressStart: activate, onPressEnd: deactivate,
     onPressMove(event) {
       onPressMove?.(event)
-      const { touches, changedTouches } = event.nativeEvent, touch = touches?.[0] ?? changedTouches?.[0]
-      if (!hostRef.current || touch?.pageX === undefined) return
+      const { touches, changedTouches } = event.nativeEvent, touch = touches?.[0] ?? changedTouches?.[0], box = boxOf(event)
+      if (!box || touch?.pageX === undefined) return
       const slop = edges(hitSlop, edges(0)), near = edges(pressRetentionOffset, { top: 20, left: 20, bottom: 30, right: 20 })
-      const isInside = isNear(hostRef.current.getBoundingClientRect(), touch, Object.fromEntries(Object.keys(near).map(edge => [edge, near[edge] + slop[edge]])))
+      const isInside = isNear(box, touch, Object.fromEntries(Object.keys(near).map(edge => [edge, near[edge] + slop[edge]])))
       if (!isInside && state.active && !state.left) { state.left = true; deactivate(event) } else if (isInside && state.left) { state.left = false; activate(event) }
     },
   })

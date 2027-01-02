@@ -4,6 +4,8 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
+// @ts-expect-error Plain JavaScript
+import { shapeOf, sizesOf } from '../shims/Expo/react-native/inside/layout.js'
 import { build } from '../src/build.ts'
 import { readConfig } from '../src/config.ts'
 import { describeExpo, inspectExpo, secretsIn } from '../src/expo/inspect.ts'
@@ -66,7 +68,7 @@ test('says what an app uses, where, and what can’t be in a demo', () => {
   })
   const report = inspectExpo(readProject(folder))
   expect(report).toMatchObject({
-    expo: '54.0.38', packages: ['expo-screen-orientation', 'fine', 'only-native'], codeFiles: ['App.tsx', 'app/pay+api.ts', 'src/keys.js'], serverFiles: ['app/pay+api.ts'],
+    version: '54.0.38', packages: ['expo-screen-orientation', 'fine', 'only-native'], codeFiles: ['App.tsx', 'app/pay+api.ts', 'src/keys.js'], serverFiles: ['app/pay+api.ts'],
     missing: [{ module: 'only-native', places: [{ file: 'App.tsx', line: 1 }] }],
     secrets: [{ file: '.env.local', line: 2, what: 'EXPO_PUBLIC_API_KEY, which the code uses' }, { file: 'src/keys.js', line: 1, what: 'possible secret' }],
   })
@@ -204,4 +206,18 @@ test('finds the symbols that code can ask for', () => {
   expect(found('`chevron.${isUp ? "up" : "left"}.circle`')).toEqual(['chevron.left.circle'])
   expect(found("'heart.text.square' 'no.such.name'")).toEqual(['heart'])
   expect(found('"See the moon."')).toEqual([])
+})
+
+test('takes a picture’s own size only for what its style doesn’t name', () => {
+  const own = { width: 1200, height: 800 }
+  expect(sizesOf({}, own)).toEqual(own)
+  expect(sizesOf({ width: 60 }, own)).toEqual({ height: 800 })
+  // How apps let a picture be as wide as its parent, and as tall as its shape says.
+  expect(sizesOf({ width: '100%', height: undefined, aspectRatio: 1.5 }, own)).toEqual({})
+  expect(sizesOf({ flex: 1, width: undefined, height: undefined }, own)).toEqual({})
+  // Without a width, a picture is as wide as its parent, and it keeps the height of its file.
+  expect(sizesOf({ width: undefined }, own)).toEqual({ height: 800 })
+  // The arrows of react-native-calendars have no more than this in a browser.
+  expect(sizesOf({ width: undefined, height: undefined }, own)).toEqual(own)
+  expect([shapeOf(1.5), shapeOf('3 / 2'), shapeOf(undefined)]).toEqual([1.5, 1.5, Number.NaN])
 })
